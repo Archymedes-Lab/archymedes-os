@@ -1,7 +1,7 @@
 "use client";
 
 import { DropdownMenu, Tooltip } from "radix-ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BusinessProfile, SessionInfo } from "@archymedes/engine/api-types";
 import { BackendError, browserBackend, cloudBackend, HOSTED, SAVE_FAILED_EVENT } from "@/lib/backend";
 import type { Backend } from "@/lib/backend";
@@ -143,21 +143,24 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
   const [adding, setAdding] = useState(false);
   const [game] = usePref("game", true);
   // The agent: on when the deployment has a key. Once a day, opening the OS starts a short review that moves things forward.
-  const agentOn = useAgentStatus();
+  const [agent, setAgent] = useState<{ open: boolean; kickoff: string | null }>({ open: false, kickoff: null });
+  const [lastReview, setLastReview] = usePref("agent-last-review", "");
+  const lastReviewRef = useRef(lastReview);
+  useEffect(() => {
+    lastReviewRef.current = lastReview;
+  }, [lastReview]);
+  // Once a day, the first open starts a short review; decided when the status arrives, not in an effect body.
+  const agentOn = useAgentStatus((enabled) => {
+    const today = new Date().toISOString().slice(0, 10);
+    if (enabled && me.role !== "auditor" && lastReviewRef.current !== today) {
+      setLastReview(today);
+      setAgent({ open: true, kickoff: MOVE_FORWARD });
+    }
+  });
   // Live data in, as soon as the person is signed in with a vault: revenue keeps goals measured, then everything follows.
   const vault = useVaultLink(true);
   const { call: entCall } = useEnt();
   useRevenueFuel(me.role === "admin" ? vault : null, entCall);
-  const [agent, setAgent] = useState<{ open: boolean; kickoff: string | null }>({ open: false, kickoff: null });
-  const [lastReview, setLastReview] = usePref("agent-last-review", "");
-  useEffect(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    if (agentOn && me.role !== "auditor" && lastReview !== today) {
-      setLastReview(today);
-      setAgent({ open: true, kickoff: MOVE_FORWARD });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentOn]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;

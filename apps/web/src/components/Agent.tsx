@@ -82,13 +82,22 @@ export function useRevenueFuel(vault: VaultLink | null, call: AgentPort["call"])
   }, [vault?.linked, call]);
 }
 
-export function useAgentStatus(): boolean | null {
+/** Whether this deployment has an agent; `onKnown` runs once with the answer (outside render and effect bodies). */
+export function useAgentStatus(onKnown?: (enabled: boolean) => void): boolean | null {
   const [on, setOn] = useState<boolean | null>(null);
+  const cb = useRef(onKnown);
   useEffect(() => {
+    cb.current = onKnown;
+  });
+  useEffect(() => {
+    const done = (enabled: boolean) => {
+      setOn(enabled);
+      cb.current?.(enabled);
+    };
     fetch("/api/agent/status")
       .then((r) => (r.ok ? r.json() : { enabled: false }))
-      .then((j: { enabled?: boolean }) => setOn(Boolean(j.enabled)))
-      .catch(() => setOn(false));
+      .then((j: { enabled?: boolean }) => done(Boolean(j.enabled)))
+      .catch(() => done(false));
   }, []);
   return on;
 }
@@ -119,6 +128,8 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
   const add = (l: NewLine) => setLines((ls) => [...ls, { ...l, id: nextId.current++ } as Line]);
 
   useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [lines]);
+  // A confirmation card waiting for a tap: derived from state, never from a ref during render.
+  const asking = lines.some((l) => l.kind === "confirm" && l.state === "asking");
 
   const say = useCallback(
     (text: string) => {
@@ -173,7 +184,6 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
         setBusy(false);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [busy, blocked, call, nav, say, setIntake, vault?.linked],
   );
 
@@ -251,7 +261,7 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
               <p key={l.id} className="agent-note">{l.text}</p>
             ),
           )}
-          {busy && !pending.current && <p className="agent-note" aria-live="polite">Working…</p>}
+          {busy && !asking && <p className="agent-note" aria-live="polite">Working…</p>}
           <div ref={endRef} />
         </div>
         <ErrorLine error={error ?? speech.error} />
