@@ -41,6 +41,14 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? `k-${Date.now()}-${Mat
 export function EntProvider({ backend, me, children }: { backend: Backend; me: Identity; children: ReactNode }) {
   const [version, setVersion] = useState(0);
   const [currency, setCurrency] = useState("USD");
+  // A team workspace changes while you look at it: refresh what is on screen every minute while the tab is visible.
+  useEffect(() => {
+    if (backend.kind !== "cloud") return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") setVersion((v) => v + 1);
+    }, 60_000);
+    return () => clearInterval(id);
+  }, [backend.kind]);
   const call = useCallback(
     async <T,>(method: EntMethod, path: string, body?: unknown, opts: { ifRevision?: number; idempotent?: boolean } = {}): Promise<T> => {
       const res = await backend.request({
@@ -124,6 +132,14 @@ export function metricValue(v: number | null | undefined, unit: "money" | "count
   return Math.round(v).toLocaleString("en-US");
 }
 export const ROLE: Record<Member["role"], string> = { admin: "Admin", executive: "Executive", lead: "Lead", operator: "Operator", finance: "Finance", auditor: "Auditor" };
+/** One status for a goal everywhere: on track at 70%+, at risk from 40%, off track below. */
+export function goalStatus(pWin: number | null | undefined): { label: string; tone: Tone } {
+  if (pWin == null) return { label: "Not measured yet", tone: "neutral" };
+  if (pWin >= 0.7) return { label: "On track", tone: "good" };
+  if (pWin >= 0.4) return { label: "At risk", tone: "warn" };
+  return { label: "Off track", tone: "bad" };
+}
+
 export const STATE_LABEL: Record<string, string> = { Draft: "Draft", Evaluated: "Compared", NeedsEvidence: "Needs evidence", AwaitingApproval: "Awaiting approval", Approved: "Approved", Rejected: "Rejected", Executing: "In progress", DeliveryReview: "Delivery review", Measuring: "Measuring", Debriefed: "Learned", Cancelled: "Cancelled" };
 export type Tone = "neutral" | "good" | "warn" | "bad" | "accent";
 export function stateTone(s: string): Tone {

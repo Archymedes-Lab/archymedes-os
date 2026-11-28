@@ -4,13 +4,10 @@ import { Dialog, Progress as RProgress, Select as RSelect, ToggleGroup, Tooltip 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { Tone } from "@/lib/client";
 
-/** Page title in the Swiss manner: index, title, one line of purpose, actions. */
-export function PageHead({ index, title, lede, actions }: { index: string; title: string; lede?: ReactNode; actions?: ReactNode }) {
+/** Page title: title, one line of purpose, actions. `index` is kept for callers and no longer shown. */
+export function PageHead({ title, lede, actions }: { index?: string; title: string; lede?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="ph">
-      <span className="ph-idx" aria-hidden>
-        {index}
-      </span>
       <div className="ph-main">
         <h1>{title}</h1>
         {lede && <p className="ph-lede">{lede}</p>}
@@ -96,8 +93,10 @@ export function Sheet({ open, onOpenChange, title, description, children, wide }
               <Dialog.Title className="sheet-title">{title}</Dialog.Title>
               {description ? <Dialog.Description className="sheet-desc">{description}</Dialog.Description> : <Dialog.Description className="sr-only">{title}</Dialog.Description>}
             </div>
-            <Dialog.Close className="btn btn-ghost btn-sm" aria-label="Close">
-              Close
+            <Dialog.Close className="icon-btn sheet-x" aria-label="Close">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
             </Dialog.Close>
           </div>
           <div className="sheet-body">{children}</div>

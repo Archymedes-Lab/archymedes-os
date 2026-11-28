@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { DecisionSummary, Outcome, TaskView, TodayView } from "@archymedes/engine/api-types";
+import type { DecisionSummary, OutcomeRow, TaskView, TodayView } from "@archymedes/engine/api-types";
+import type { TrackRecord } from "@archymedes/engine/aftermath";
 import { MOAT_KINDS } from "@archymedes/engine/api-types";
 import { minorDigits } from "@archymedes/engine/money";
 import { date, money, pct, useAction, useEnt, useGet } from "@/lib/client";
@@ -9,10 +10,9 @@ import type { Nav } from "../Shell";
 import { Button, Chip, Empty, ErrorLine, Facts, Field, Figure, PageHead, Section, Select, Sheet } from "../ui";
 import { Calibration, ImpactScatter, PredictedVsMeasured } from "../viz";
 
-type OutcomeRow = Outcome & { decisionTitle: string };
 
 export function LearningPage({ nav }: { nav: Nav }) {
-  const out = useGet<{ outcomes: OutcomeRow[] }>("/outcomes");
+  const out = useGet<{ outcomes: OutcomeRow[]; trackRecord: TrackRecord }>("/outcomes");
   const decisions = useGet<{ decisions: DecisionSummary[] }>("/decisions");
   const today = useGet<TodayView>("/today");
   const tasks = useGet<{ tasks: TaskView[] }>("/tasks");
@@ -26,12 +26,18 @@ export function LearningPage({ nav }: { nav: Nav }) {
   const cal = today.data?.calibration;
   const canMeasure = ["lead", "executive", "admin"].includes(me.role);
   const canReview = ["finance", "executive"].includes(me.role);
+  const tr = out.data?.trackRecord;
   return (
     <>
       <PageHead index="05" title="Learning" lede="Compare what happened with what was forecast, keep the lesson, and note what each cycle left behind." />
       <div className="figs figs-4">
-        <Figure label="Forecast error" value={cal?.score == null ? "—" : cal.score.toFixed(3)} sub={`Brier, ${cal?.n ?? 0} forecasts · lower is better`} explain="Average squared gap between forecast chances and what happened. 0 is perfect; 0.25 is a coin flip." />
-        <Figure label="Better than guessing" value={cal?.skill == null ? "—" : `${cal.skill >= 0 ? "+" : ""}${Math.round(cal.skill * 100)}%`} sub="vs always predicting the average" />
+        <Figure
+          label="Forecast realized"
+          value={tr?.realization == null ? "—" : pct(tr.realization)}
+          sub={tr?.n ? `of forecast revenue · ${tr.n} verified · new forecasts × ${tr.adjustment.toFixed(2)}` : "measure and verify an outcome to start"}
+          explain="Measured extra revenue divided by what Orion forecast, across verified outcomes, weighting randomized evidence above before-and-after. Orion scales new forecasts by this, cautiously while there is little history."
+        />
+        <Figure label="Forecast error" value={cal?.score == null ? "—" : cal.score.toFixed(3)} sub={`Brier, ${cal?.n ?? 0} forecasts · ${cal?.skill == null ? "lower is better" : `${cal.skill >= 0 ? "+" : ""}${Math.round(cal.skill * 100)}% vs guessing`}`} explain="Average squared gap between forecast chances and what happened. 0 is perfect; 0.25 is a coin flip." />
         <Figure label="To measure" value={measuring.length} sub="delivered, not yet measured" />
         <Figure label="To review" value={pending.length} sub="measured, not yet reviewed" />
       </div>
@@ -57,7 +63,7 @@ export function LearningPage({ nav }: { nav: Nav }) {
                 <span className="row-main">
                   <b>{o.decisionTitle}</b>
                   <span className="muted">
-                    Measured {money(o.measurement.incrementalTotalMinor, currency, { signed: true })} vs forecast {money(o.predicted.evRevenueMinor, currency)} · {o.measurement.confidenceLabel}
+                    {o.diagnosis.headline} Measured {money(o.measurement.incrementalTotalMinor, currency, { signed: true })} vs forecast {money(o.predicted.evRevenueMinor, currency)} · {o.measurement.confidenceLabel}
                   </span>
                 </span>
                 {canReview ? (
@@ -74,6 +80,7 @@ export function LearningPage({ nav }: { nav: Nav }) {
       )}
 
       <Section title="Forecast against what happened">
+        {tr && tr.n > 0 && <p className={`track-sum track-${tr.bias}`}>{tr.summary}</p>}
         {outcomes.length === 0 ? (
           <Empty>No measured outcomes yet.</Empty>
         ) : (
@@ -85,7 +92,9 @@ export function LearningPage({ nav }: { nav: Nav }) {
                   <button type="button" className="row" onClick={() => nav.openDecision(o.decisionId)}>
                     <span className="row-main">
                       <b>{o.decisionTitle}</b>
-                      <span className="muted">{o.reviewRationale ?? o.measurement.confidenceLabel}</span>
+                      <span className="muted">
+                        {o.diagnosis.headline} {o.reviewRationale ?? o.measurement.confidenceLabel}
+                      </span>
                     </span>
                     <span className="row-num">{money(o.measurement.incrementalTotalMinor, currency, { signed: true })}</span>
                     <Chip tone={o.status === "verified" ? "good" : o.status === "disputed" ? "bad" : "warn"}>{o.status === "pending_review" ? "To review" : o.status === "verified" ? "Verified" : "Disputed"}</Chip>
@@ -173,9 +182,15 @@ function ReviewSheet({ outcome, onClose }: { outcome: OutcomeRow; onClose(): voi
   const [next, setNext] = useState("expand");
   const [asset, setAsset] = useState("");
   const [kind, setKind] = useState("decision_data");
-  const send = (verdict: "verified" | "disputed") => run(() => call("POST", `/outcomes/${outcome.id}/review`, { verdict, rationale: lesson, next, revisitOn: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), ...(asset.trim() ? { assetLeft: asset.trim(), assetKind: kind } : {}) })).then((ok) => ok && onClose());
+  const [revisit, setRevisit] = useState(() => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+  const send = (verdict: "verified" | "disputed") => run(() => call("POST", `/outcomes/${outcome.id}/review`, { verdict, rationale: lesson, next, ...(next !== "stop" && revisit ? { revisitOn: revisit } : {}), ...(asset.trim() ? { assetLeft: asset.trim(), assetKind: kind } : {}) })).then((ok) => ok && onClose());
+  const g = outcome.diagnosis;
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()} title="Review the result" description={outcome.decisionTitle}>
+      <div className={`diagnosis diagnosis-${g.tone}`}>
+        <p className="diagnosis-h">{g.headline}</p>
+        {g.detail && <p>{g.detail}</p>}
+      </div>
       <Facts
         rows={[
           ["Forecast", `${money(outcome.predicted.evRevenueMinor, currency)} · ${pct(outcome.predicted.pGoal)} chance of the target`],
@@ -186,12 +201,19 @@ function ReviewSheet({ outcome, onClose }: { outcome: OutcomeRow; onClose(): voi
         ]}
       />
       <form className="form" onSubmit={(e) => e.preventDefault()}>
-        <Field label="Lesson" htmlFor="r-lesson">
+        <Field label="Lesson" htmlFor="r-lesson" hint="What would you tell the next person making a decision like this? It is shown to them in Orion.">
           <textarea id="r-lesson" className="input" rows={2} value={lesson} onChange={(e) => setLesson(e.target.value)} />
         </Field>
-        <Field label="Next">
-          <Select label="Next" value={next} onValueChange={setNext} options={[{ value: "expand", label: "Expand it" }, { value: "revise", label: "Revise it" }, { value: "stop", label: "Stop it" }]} />
-        </Field>
+        <div className="grid-2">
+          <Field label="Next">
+            <Select label="Next" value={next} onValueChange={setNext} options={[{ value: "expand", label: "Expand it" }, { value: "revise", label: "Revise it" }, { value: "stop", label: "Stop it" }]} />
+          </Field>
+          {next !== "stop" && (
+            <Field label="Revisit on" htmlFor="r-revisit" hint="Shows on Today when it is due.">
+              <input id="r-revisit" className="input" type="date" value={revisit} onChange={(e) => setRevisit(e.target.value)} />
+            </Field>
+          )}
+        </div>
         <div className="grid-2">
           <Field label="What this cycle left behind" htmlFor="r-asset" hint="Advantage compounds when each cycle leaves something hard to copy.">
             <input id="r-asset" className="input" value={asset} onChange={(e) => setAsset(e.target.value)} placeholder="e.g. Labelled churn-reason dataset" />

@@ -7,25 +7,51 @@ export function ratio(numerator: number, denominator: number): MetricValue {
 }
 
 function matches(row: SourceRow, filters: MetricFilter[]): boolean {
-  return filters.every((f) => row.fields[f.field] === f.equals);
+  for (const f of filters) if (row.fields[f.field] !== f.equals) return false;
+  return true;
 }
 
-function inWindow(row: SourceRow, window: { start: string; end: string }): boolean {
-  const t = Date.parse(row.occurredAt);
-  return t >= Date.parse(window.start) && t < Date.parse(window.end);
+// Parsing a timestamp is the expensive part of a metric: a KPI scans the same rows
+// for 27 weekly windows. Parse each row once; rows are immutable once imported.
+const parsed = new WeakMap<SourceRow, number>();
+export function rowTime(row: SourceRow): number {
+  let t = parsed.get(row);
+  if (t === undefined) {
+    t = Date.parse(row.occurredAt);
+    parsed.set(row, t);
+  }
+  return t;
 }
 
+/** One pass: count or sum the rows that match, refusing to add up different currencies. */
 function aggregate(part: { kind: "sum" | "count"; field?: string; filters: MetricFilter[] }, rows: SourceRow[]): MetricValue {
-  const selected = rows.filter((r) => matches(r, part.filters));
-  if (part.kind === "count") return { kind: "value", value: selected.length };
-  const currencies = new Set(selected.map((r) => r.currency));
-  if (currencies.size > 1) return { kind: "unknown", reason: `mixed currencies (${[...currencies].join(", ")}): convert before summing` };
-  return { kind: "value", value: selected.reduce((s, r) => s + (part.field === "amount" || part.field === undefined ? r.amountMinor : Number(r.fields[part.field] ?? 0)), 0) };
+  let count = 0;
+  let sum = 0;
+  let currency: string | null = null;
+  let mixed: Set<string> | null = null;
+  const amount = part.field === "amount" || part.field === undefined;
+  for (const r of rows) {
+    if (!matches(r, part.filters)) continue;
+    count++;
+    if (part.kind === "count") continue;
+    if (currency === null) currency = r.currency;
+    else if (r.currency !== currency) (mixed ??= new Set([currency])).add(r.currency);
+    sum += amount ? r.amountMinor : Number(r.fields[part.field!] ?? 0);
+  }
+  if (part.kind === "count") return { kind: "value", value: count };
+  if (mixed) return { kind: "unknown", reason: `mixed currencies (${[...mixed].join(", ")}): convert before summing` };
+  return { kind: "value", value: sum };
 }
 
 /** Computes a metric over [start, end). Ratios with an empty denominator are unknown. */
 export function computeMetric(calc: MetricCalc, rows: SourceRow[], window: { start: string; end: string }): MetricValue {
-  const scoped = rows.filter((r) => inWindow(r, window));
+  const start = Date.parse(window.start);
+  const end = Date.parse(window.end);
+  const scoped: SourceRow[] = [];
+  for (const r of rows) {
+    const t = rowTime(r);
+    if (t >= start && t < end) scoped.push(r);
+  }
   if (calc.kind !== "ratio") return aggregate(calc, scoped);
   const n = aggregate(calc.numerator, scoped);
   const d = aggregate(calc.denominator, scoped);

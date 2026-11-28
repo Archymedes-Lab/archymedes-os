@@ -6,6 +6,7 @@ import type { BusinessModel } from "@archymedes/engine/api-types";
 import { BUSINESS_TEMPLATES } from "@archymedes/engine/templates";
 import type { WorkspaceInput } from "@archymedes/engine/templates";
 import { Button, ErrorLine, Field } from "./ui";
+import { Logo } from "./Logo";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "SEK", "NOK", "DKK", "PLN", "INR", "SGD", "HKD", "BRL", "MXN", "ZAR", "NGN", "KES", "AED"];
 
@@ -30,10 +31,9 @@ export function Onboarding({ onCreate, onCancel }: { onCreate(input: WorkspaceIn
   return (
     <div className="ob">
       <header className="ob-head">
-        <a href="/" className="brand" aria-label="Archymedes home">
-          A
+        <a href="/" className="top-brand" aria-label="Archymedes home">
+          <Logo />
         </a>
-        <span className="muted">Archymedes OS</span>
       </header>
       <main className="ob-main" id="main">
         <h1>Set up your workspace</h1>

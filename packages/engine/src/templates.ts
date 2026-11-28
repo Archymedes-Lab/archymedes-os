@@ -4,6 +4,7 @@ import type {
   BusinessModel,
   BusinessProfile,
   Decision,
+  DocumentRecord,
   Evaluation,
   Evidence,
   ForecastRecord,
@@ -17,6 +18,7 @@ import type {
   PolicyVersion,
   Role,
   StoredRow,
+  Source,
   Task,
   Tenant,
   WorkLink,
@@ -246,6 +248,13 @@ export interface WorkspaceSlices {
   forecasts: ForecastRecord[];
   outbox: OutboxAction[];
   tasks: Task[];
+  sources?: Source[];
+  documents?: DocumentRecord[];
+  /**
+   * Task context in transit to another host: opened by the exporting host and
+   * sealed again by the importing one under its own workspace key.
+   */
+  noteTransfers?: { taskId: string; id: string; at: string; by: string; payload: string }[];
   audit: Omit<AuditEvent, "seq">[];
 }
 
@@ -492,7 +501,7 @@ function addSample(w: WorkspaceSlices, t: BusinessTemplate, now: number, unit: n
   const outcome = (dec: { d: Decision; e: Evaluation }, method: "random_holdout" | "matched_cohort", treated: number[], comparison: number[], wStart: number, wEnd: number, status: Outcome["status"]): Outcome => {
     const m = measureOutcome(method, treated, comparison);
     const chosen = dec.e.result!.alternatives.find((a) => a.id === dec.d.chosenAlternativeId)!;
-    return { id: newId("out"), tenantId, decisionId: dec.d.id, evaluationId: dec.e.id, metricId: o.metricId, metricVersion: 1, windowStart: iso(wStart), windowEnd: iso(wEnd), measurement: m, predicted: { evContributionMinor: chosen.evContributionMinor, evRevenueMinor: chosen.evRevenueMinor, pGoal: chosen.pGoal }, goalMet: m.incrementalTotalMinor >= o.interventionGoal.target, sourceRowIds: w.rows.filter((x) => Date.parse(x.occurredAt) >= wStart && Date.parse(x.occurredAt) < wEnd).slice(0, 400).map((x) => x.id), status, reviewerId: status === "verified" ? finance.id : null, reviewRationale: status === "verified" ? "Holdout assignment checked; no overlapping campaign." : null, next: status === "verified" ? "expand" : null, revisitOn: status === "verified" ? iso(now + 30 * DAY).slice(0, 10) : null, createdAt: iso(wEnd + DAY), reviewedAt: status === "verified" ? iso(wEnd + 3 * DAY) : null };
+    return { id: newId("out"), tenantId, decisionId: dec.d.id, evaluationId: dec.e.id, metricId: o.metricId, metricVersion: 1, windowStart: iso(wStart), windowEnd: iso(wEnd), measurement: m, predicted: { evContributionMinor: chosen.evContributionMinor, evRevenueMinor: chosen.evRevenueMinor, pGoal: chosen.pGoal }, goalMet: m.incrementalTotalMinor >= o.interventionGoal.target, sourceRowIds: w.rows.filter((x) => Date.parse(x.occurredAt) >= wStart && Date.parse(x.occurredAt) < wEnd).slice(0, 400).map((x) => x.id), status, reviewerId: status === "verified" ? finance.id : null, reviewRationale: status === "verified" ? "The holdout was clean and the gain is real. Most of the gain came in the first weeks, so expand to the next group and keep a holdout to confirm it lasts." : null, next: status === "verified" ? "expand" : null, revisitOn: status === "verified" ? iso(now + 3 * DAY).slice(0, 10) : null, createdAt: iso(wEnd + DAY), reviewedAt: status === "verified" ? iso(wEnd + 3 * DAY) : null };
   };
   const scale = t.interventionTargetMajor / 10_000;
   w.outcomes.push(outcome(d, "random_holdout", vals(90, 160 * scale, 50 * scale), vals(90, 40 * scale, 45 * scale), now - 100 * DAY, now - 40 * DAY, "verified"), outcome(c, "matched_cohort", vals(60, 90 * scale, 35 * scale), vals(60, 50 * scale, 30 * scale), now - 56 * DAY, now - 2 * DAY, "pending_review"));

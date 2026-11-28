@@ -7,6 +7,7 @@ import { minorDigits } from "@archymedes/engine/money";
 import { money, pct, useAction, useEnt, useGet } from "@/lib/client";
 import { Button, Chip, Empty, ErrorLine, Field, Figure, PageHead, Section, Sheet } from "../ui";
 import { Compounding } from "../viz";
+import type { TrackRecord } from "@archymedes/engine/aftermath";
 
 type Row = MoatAsset & { potentialMinor: number; decisionTitle: string };
 const STAGES = ["proposed", "created", "verified", "realized"] as const;
@@ -15,6 +16,7 @@ const KIND = Object.fromEntries(MOAT_KINDS.map((k) => [k.kind, k.label]));
 
 export function AdvantagesPage() {
   const { data } = useGet<{ moats: Row[]; defensibility: Defensibility }>("/moats");
+  const record = useGet<{ trackRecord: TrackRecord }>("/outcomes").data?.trackRecord;
   const { me, currency } = useEnt();
   const [advance, setAdvance] = useState<Row | null>(null);
   const moats = data?.moats ?? [];
@@ -26,9 +28,10 @@ export function AdvantagesPage() {
       <div className="figs figs-4">
         <Figure label="Lasting assets" value={moats.length} sub={`${moats.filter((m) => m.stage === "verified" || m.stage === "realized").length} verified or realized`} />
         <Figure label="Realized value" value={money(realized, currency)} />
-        <Figure label="Decision data" value={def?.decisionDataPairs ?? 0} sub="forecast-and-outcome pairs only you have" explain="Every reviewed outcome and debriefed task adds a pair. It makes the next forecast better and cannot be bought." />
+        <Figure label="Decision data" value={def?.decisionDataPairs ?? 0} sub="forecast-and-outcome pairs only you have" explain="Every reviewed outcome and debriefed task adds a pair. Orion uses verified outcomes to correct new forecasts for how optimistic this team tends to be. No competitor can buy this history." />
         <Figure label="Kinds" value={Object.keys(def?.byKind ?? {}).length} sub="different sources of advantage" />
       </div>
+      {record && <p className="track-sum">{record.n ? <><b>Your forecasting track record.</b> {record.summary}</> : record.summary}</p>}
       <Section title="Compounding over cycles">
         <Compounding cycles={def?.cycles ?? []} />
       </Section>

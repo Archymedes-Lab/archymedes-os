@@ -1,4 +1,15 @@
+import { SITE } from "@/lib/site";
+import { FeatureCarousel } from "@/components/FeatureCarousel";
 import { LoopDemo } from "@/components/LoopDemo";
+import { Logo } from "@/components/Logo";
+
+const TICKER = ["Subscription software", "Professional services", "Retail & commerce", "CSV imports", "Google Sheets", "Stripe", "Board packs", "Audit trail"];
+const MODULES = [
+  { name: "Today", img: "/img/generated/skyline.webp" },
+  { name: "Aftermath", img: "/img/generated/ascent.webp" },
+  { name: "Decisions", img: "/img/generated/glass.webp" },
+  { name: "Advantages", img: "/img/generated/arches.webp" },
+];
 
 const STEPS = [
   { n: "01", tool: "Orion", title: "Good decisions", body: "Compare options — always including doing nothing — against one measurable goal. Record what you expect before you act." },
@@ -6,36 +17,117 @@ const STEPS = [
   { n: "03", tool: "Learning", title: "Continuous learning", body: "Compare what happened with the forecast. Keep the lesson. The next decision starts smarter." },
 ];
 
+const JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "Organization", "@id": `${SITE}/#org`, name: "Archymedes", url: SITE, logo: `${SITE}/icon-512.png` },
+    {
+      "@type": "SoftwareApplication",
+      name: "Archymedes OS",
+      url: SITE,
+      image: `${SITE}/og.jpg`,
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      description: "Set a measurable goal, compare options in Orion, execute with Compass, and learn from every result.",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      publisher: { "@id": `${SITE}/#org` },
+    },
+    { "@type": "WebSite", name: "Archymedes OS", url: SITE, publisher: { "@id": `${SITE}/#org` } },
+  ],
+};
+
 export default function Home() {
   return (
     <div className="lp">
-      <header className="lp-top">
-        <a href="/" className="brand" aria-label="Archymedes home">
-          A
-        </a>
-        <span className="lp-name">Archymedes OS</span>
-        <nav aria-label="Sections" className="lp-nav">
-          <a href="#loop">How it works</a>
-          <a href="#math">The math</a>
-          <a href="#moat">Advantage</a>
-        </nav>
-        <a className="btn btn-primary btn-md" href="/app/">
-          Start now
-        </a>
-      </header>
-
+      {/* Structured data: a data block, not executed, so the CSP does not apply. */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }} />
       <main id="main">
-        <section className="lp-hero" aria-labelledby="h">
-          <p className="lp-kicker">For any company with a goal</p>
-          <h1 id="h">Make measurable progress on your goals.</h1>
-          <p className="lp-lede">Decide with Orion. Execute with Compass. Learn from every result. Free, no account — your workspace stays in your browser.</p>
-          <div className="lp-cta">
-            <a className="btn btn-primary btn-lg" href="/app/">
-              Start now
-            </a>
-            <a className="btn btn-ghost btn-lg" href="#loop">
-              How it works
-            </a>
+        <section className="bento" aria-labelledby="h">
+          <div className="bt-col">
+            <article className="bt-card bt-hero">
+              <img className="bt-bg" src="/img/generated/road.webp" alt="" fetchPriority="high" decoding="async" />
+              <div className="bt-hero-body">
+                <h1 id="h">Make measurable progress on your goals.</h1>
+                <p>Decide with Orion. Execute with Compass. Learn from every result.</p>
+              </div>
+            </article>
+            <FeatureCarousel />
+          </div>
+
+          <div className="bt-col">
+            <header className="bt-nav">
+              <a href="/" className="bt-logo" aria-label="Archymedes home">
+                <Logo />
+              </a>
+              <nav aria-label="Sections" className="bt-seg">
+                <a href="#loop">How it works</a>
+                <a href="#math">The math</a>
+              </nav>
+              <a className="bt-start" href="/app/">
+                Start now
+              </a>
+            </header>
+            <article className="bt-card bt-word">
+              <img className="bt-bg" src="/img/generated/facade.webp" alt="" decoding="async" />
+              <span className="bt-corner bt-corner-tl" aria-hidden="true" />
+              <span className="bt-corner bt-corner-br" aria-hidden="true" />
+              {/* The oversized word is decoration; the sentence under it says the same for everyone. */}
+              <svg className="bt-word-svg" viewBox="0 0 600 140" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+                <text x="0" y="108">
+                  Decide.
+                </text>
+              </svg>
+              <p className="bt-word-cap">Compare every option with doing nothing, and record the forecast before you act.</p>
+            </article>
+            <article className="bt-card bt-soon">
+              <img className="bt-bg" src="/img/generated/ridge.webp" alt="" loading="lazy" decoding="async" />
+              <div className="bt-soon-body">
+                <p className="bt-mono">Coming soon</p>
+                <h2>Team workspaces</h2>
+                <p>Sign in, invite your team and share one workspace. Today it runs free in your browser, no account needed.</p>
+              </div>
+            </article>
+          </div>
+
+          <div className="bt-col">
+            <article className="bt-card bt-list">
+              <p className="bt-chip">For every team with a goal</p>
+              <ul className="bt-big-list">
+                <li>Founders &amp; CEOs</li>
+                <li>Growth &amp; sales</li>
+                <li>Finance</li>
+                <li>Operations</li>
+                <li>Boards &amp; investors</li>
+              </ul>
+              <div className="bt-ticker">
+                <span className="bt-mono bt-ticker-k">And more</span>
+                <div className="bt-ticker-track">
+                  <ul className="bt-ticker-run">
+                    {TICKER.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                  <ul className="bt-ticker-run" aria-hidden="true">
+                    {TICKER.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </article>
+            <article className="bt-card bt-white">
+              <ul className="bt-thumbs" aria-label="Inside the app">
+                {MODULES.map((m) => (
+                  <li key={m.name}>
+                    <img src={m.img} alt="" loading="lazy" decoding="async" />
+                    <span>{m.name}</span>
+                  </li>
+                ))}
+              </ul>
+              <a className="bt-cta" href="/app/">
+                Start your first cycle
+              </a>
+            </article>
           </div>
         </section>
 
@@ -121,7 +213,10 @@ export default function Home() {
       </main>
       <footer className="lp-foot">
         <span>Archymedes OS · open source, Apache-2.0</span>
-        <a href="https://github.com/Archymedes-Lab/archymedes-os">Source</a>
+        <span className="lp-foot-links">
+          <a href="/img/credits.txt">Image credits</a>
+          <a href="https://github.com/Archymedes-Lab/archymedes-os">Source</a>
+        </span>
       </footer>
     </div>
   );

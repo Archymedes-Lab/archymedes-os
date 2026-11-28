@@ -14,6 +14,7 @@ run_worker_first = ["/api/*", "/auth/*", "/oauth/*"]
 [vars]
 AUTHKIT_ISSUER = "https://vast-prism-62-staging.authkit.app"
 PUBLIC_ORIGIN = "https://os.archymedes.xyz"
+CTX_URL = "https://ctx-engine.chris-kagabe.workers.dev"
 
 # Cloud document storage. Enable R2 on the account, run
 # `wrangler r2 bucket create archymedes-os-docs`, then uncomment:
@@ -29,9 +30,22 @@ class_name = "TenantStore"
 name = "DIRECTORY"
 class_name = "DirectoryStore"
 
+# The Context Vault (same account): signed-in owners' live data reaches the OS and its agent.
+[[services]]
+binding = "VAULT"
+service = "archymedes-vault"
+
+[[durable_objects.bindings]]
+name = "AGENT_QUOTA"
+class_name = "AgentQuotaStore"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TenantStore", "DirectoryStore"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["AgentQuotaStore"]
 
 [observability]
 enabled = true

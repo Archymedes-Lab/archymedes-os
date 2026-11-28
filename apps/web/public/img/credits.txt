@@ -1,0 +1,16 @@
+Homepage imagery in /img/generated/ was created with the built-in OpenAI image generation tool on 2026-11-26, using the user-provided "Refined Archymedes navigation header.png" as the art-direction reference. These architectural scenes are AI-generated, not photographs of actual places. Full generation prompts: /img/generated/prompts.json
+
+Earlier image assets retained in /img/:
+
+Photography on this site is from Unsplash (https://unsplash.com/license), via Lorem Picsum, colour-graded to the Archymedes palette.
+
+road.webp       Kamil Lehmann	https://unsplash.com/photos/2f5Ktwb8YXk
+facade.webp     Julien Moreau	https://unsplash.com/photos/688Fna1pwOQ
+ridge.webp      Ales Krivec	https://unsplash.com/photos/01ZeHnK3F_4
+tower.webp      Greg Shield	https://unsplash.com/photos/JV4Ic7fSZbw
+corridor.webp   Erez Attias	https://unsplash.com/photos/KqVHRmHVwwM
+stairs.webp     davide ragusa	https://unsplash.com/photos/sM3lniBo2LY
+skyline.webp    Philipp Henzler	https://unsplash.com/photos/dgE3lWVyDh8
+ascent.webp     Anthony DELANOIX	https://unsplash.com/photos/b5POxb2aL9o
+glass.webp      Mike Wilson	https://unsplash.com/photos/rM7B4DheQc0
+arches.webp     Jeff Sheldon	https://unsplash.com/photos/u3gES0SUsnI

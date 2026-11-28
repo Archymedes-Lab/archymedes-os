@@ -1,3 +1,8 @@
+import { vaultFromSecret } from "@archymedes/engine/vault";
+import { CTX_URL, fetchProjectContext } from "@archymedes/engine/shared-context";
+import { ctxRelay } from "./ctx-relay";
+import { agentEnabled, agentStep, QuotaCore } from "./agent";
+import { VaultBridge } from "./vault-bridge";
 import { DurableObject } from "cloudflare:workers";
 import type { EntRequest } from "@archymedes/engine/api-types";
 import type { WorkspaceInput, WorkspaceSlices } from "@archymedes/engine/templates";
@@ -7,6 +12,7 @@ import { DirectoryCore } from "./directory";
 import { Hosted, HostedError } from "./hosted";
 import type { DirectoryLike, TenantLike } from "./hosted";
 import type { Kv } from "./store";
+import { sealedKv } from "./store";
 import { TenantCore } from "./tenant";
 
 export interface Env {
@@ -15,13 +21,34 @@ export interface Env {
   DIRECTORY: DurableObjectNamespace<DirectoryStore>;
   SESSION_KEY: string;
   CONNECTOR_KEY: string;
+  /** Master secret for encrypted task context; falls back to a key derived from CONNECTOR_KEY. */
+  CONTEXT_KEY?: string;
+  /** Master secret for encrypting workspace storage at rest; falls back to a key derived from CONNECTOR_KEY. */
+  STORAGE_KEY?: string;
+  /** ctx-engine base URL for shared project context. */
+  CTX_URL?: string;
   /** Optional until R2 is enabled on the account. */
   DOCS?: R2Bucket;
   AUTHKIT_ISSUER: string;
   PUBLIC_ORIGIN: string;
+  /** The OS agent: an OpenRouter key (Worker secret) and its daily step quotas. */
+  AGENT_QUOTA: DurableObjectNamespace<AgentQuotaStore>;
+  OS_AGENT_OPENROUTER_KEY?: string;
+  AGENT_DAILY_PER_IP?: string;
+  AGENT_DAILY_SIGNED_IN?: string;
+  AGENT_DAILY_TOTAL?: string;
+  /** The Context Vault, for signed-in owners: service binding + operator token (secret). */
+  VAULT?: Fetcher;
+  VAULT_ORIGIN?: string;
+  VAULT_ADMIN_TOKEN?: string;
 }
 
+let vaultBridge: VaultBridge | null = null;
+const bridge = (env: Env) => (vaultBridge ??= new VaultBridge(env));
+
 const now = () => new Date().toISOString();
+/** Storage keys come from their own deployment secret when set, else from the connector secret, never reused as-is. */
+const atRest = (env: Env) => vaultFromSecret(env.STORAGE_KEY ?? `storage:${env.CONNECTOR_KEY}`);
 const SESSION_HOURS = 12;
 
 function storageKv(storage: DurableObjectStorage): Kv {
@@ -35,8 +62,16 @@ function storageKv(storage: DurableObjectStorage): Kv {
 }
 
 /** One Durable Object per company workspace. */
+/** The agent's daily step counters (per visitor and in total), one object for the deployment. */
+export class AgentQuotaStore extends DurableObject<Env> {
+  private core = new QuotaCore(this.ctx.storage.sql);
+  take(ip: string, perIp: number, total: number, perMinute?: number) {
+    return this.core.take(ip, perIp, total, perMinute);
+  }
+}
+
 export class TenantStore extends DurableObject<Env> implements TenantLike {
-  private core = new TenantCore(storageKv(this.ctx.storage), now);
+  private core = new TenantCore(sealedKv(storageKv(this.ctx.storage), atRest(this.env)(`tenant:${this.ctx.id.toString()}`)), now, vaultFromSecret(this.env.CONTEXT_KEY ?? `context:${this.env.CONNECTOR_KEY}`), (key, project) => fetchProjectContext((u, i) => fetch(u, i), key, project, this.env.CTX_URL ?? CTX_URL, "archymedes-os-cloud"), (u, i) => fetch(u, i), this.env.PUBLIC_ORIGIN);
   init(w: WorkspaceSlices) {
     return this.core.init(w);
   }
@@ -56,7 +91,7 @@ export class TenantStore extends DurableObject<Env> implements TenantLike {
 
 /** The single directory of people → workspaces, and invites. */
 export class DirectoryStore extends DurableObject<Env> implements DirectoryLike {
-  private core = new DirectoryCore(storageKv(this.ctx.storage), now);
+  private core = new DirectoryCore(sealedKv(storageKv(this.ctx.storage), atRest(this.env)(`directory:${this.ctx.id.toString()}`)), now);
   memberships(sub: string) {
     return this.core.memberships(sub);
   }
@@ -87,8 +122,8 @@ const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "DENY",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://*.authkit.app",
+  "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://openrouter.ai; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://*.authkit.app",
 };
 
 function withHeaders(res: Response, extra: Record<string, string> = {}): Response {
@@ -189,6 +224,18 @@ async function callback(req: Request, env: Env): Promise<Response> {
 
 async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/config") return json({ hosted: true, signIn: "/auth/login" });
+  if (path === "/api/ctx" && req.method === "POST") return withHeaders(await ctxRelay(req, env));
+  // The OS agent works in browser mode too (no account): its own origin check and quotas apply.
+  if (path === "/api/agent/status" && req.method === "GET") return json({ enabled: agentEnabled(env) });
+  // The person's live vault (signed in only): fuels goals, decisions and the agent.
+  if (path === "/api/vault" || path.startsWith("/api/vault/")) {
+    if (!sameOrigin(req, env)) return err(403, "Cross-site request refused.", "csrf");
+    return withHeaders(await bridge(env).handle(req, await currentUser(req, env), path));
+  }
+  if (path === "/api/agent" && req.method === "POST") {
+    const quota = env.AGENT_QUOTA.get(env.AGENT_QUOTA.idFromName("global"));
+    return withHeaders(await agentStep(req, env, { take: (ip, a, b, m) => quota.take(ip, a, b, m) }, undefined, Boolean(await currentUser(req, env))));
+  }
   const user = await currentUser(req, env);
   if (!user) return err(401, "Sign in to continue.", "signed_out");
   if (!sameOrigin(req, env)) return err(403, "Cross-site request refused.", "csrf");

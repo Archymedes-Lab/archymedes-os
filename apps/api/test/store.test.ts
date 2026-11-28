@@ -19,6 +19,15 @@ describe("chunked state storage", () => {
   it("loads nothing from an empty store", async () => {
     expect(await loadState(memoryKv())).toBeNull();
   });
+  it("rejects missing chunks instead of loading silently truncated workspace data", async () => {
+    const kv = memoryKv();
+    const state = emptyState();
+    state.tasks = [{ id: "saved-task" }] as typeof state.tasks;
+    await saveState(kv, state);
+    await kv.delete(["c:tasks:0"]);
+    await expect(loadState(kv)).rejects.toThrow("missing tasks chunk 0");
+    expect(await kv.get("meta")).toBeDefined();
+  });
 });
 
 import fc from "fast-check";

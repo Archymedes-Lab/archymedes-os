@@ -4,10 +4,13 @@ import { useState } from "react";
 import type { Member, Objective, TaskView } from "@archymedes/engine/api-types";
 import { MOAT_KINDS } from "@archymedes/engine/api-types";
 import { date, useAction, useEnt, useGet } from "@/lib/client";
+import { usePref } from "@/lib/prefs";
 import type { Nav } from "../Shell";
+import { Recommendations } from "../Directive";
 import { Button, Chip, Empty, ErrorLine, Field, Figure, PageHead, Select, Sheet, Tabs } from "../ui";
 
-export const STATUS_LABEL = { todo: "To do", doing: "Doing", blocked: "Blocked", done: "Done" } as const;
+export const STATUS_LABEL = { todo: "To do", doing: "Doing", blocked: "Blocked", done: "Done", dropped: "Dropped" } as const;
+export const isOpen = (t: { status: TaskView["status"] }) => t.status !== "done" && t.status !== "dropped";
 export const statusTone = (s: TaskView["status"]) => (s === "blocked" ? "bad" : s === "doing" ? "accent" : s === "done" ? "good" : "neutral");
 
 export function CompassPage({ nav }: { nav: Nav }) {
@@ -15,25 +18,40 @@ export function CompassPage({ nav }: { nav: Nav }) {
   const { me } = useEnt();
   const [tab, setTab] = useState("open");
   const [creating, setCreating] = useState(false);
+  const [view, setView] = usePref<"list" | "board">("compass-view", "list");
   if (error) return <ErrorLine error={error.message} />;
   const tasks = data?.tasks ?? [];
   const lists: Record<string, TaskView[]> = {
-    open: tasks.filter((t) => t.status !== "done"),
-    mine: tasks.filter((t) => t.status !== "done" && t.ownerId === me.id),
+    open: tasks.filter(isOpen),
+    mine: tasks.filter((t) => isOpen(t) && t.ownerId === me.id),
     blocked: tasks.filter((t) => t.status === "blocked"),
-    done: tasks.filter((t) => t.status === "done"),
+    done: tasks.filter((t) => !isOpen(t)),
   };
   const shown = lists[tab];
   const cal = data?.calibration;
   return (
     <>
-      <PageHead index="04" title="Compass" lede="Every piece of work has an owner, done-when criteria and proof of delivery. Ranked by impact, confidence, lasting advantage, effort and urgency." actions={me.role !== "auditor" && <Button variant="primary" onClick={() => setCreating(true)}>New task</Button>} />
+      <PageHead index="04" title="Compass" lede="Every piece of work has an owner, done-when criteria and proof of delivery. Ranked by Compass: cost of delay ÷ effort on Orion's beliefs, sharper with every debrief." actions={me.role !== "auditor" && <Button variant="primary" onClick={() => setCreating(true)}>New task</Button>} />
       <div className="figs figs-4">
         <Figure label="Open" value={lists.open.length} />
         <Figure label="Blocked" value={lists.blocked.length} sub={lists.blocked.length ? "unblock these first" : "none"} />
         <Figure label="Done" value={lists.done.length} />
         <Figure label="Impact forecast error" value={cal?.meanAbsError == null ? "—" : cal.meanAbsError.toFixed(1)} sub={cal?.n ? `${cal.n} debriefed · ${cal.bias! > 0 ? "underestimates" : cal.bias! < 0 ? "overestimates" : "unbiased"}` : "debrief done tasks to learn"} explain="Average gap between predicted and actual impact (1–5) on debriefed tasks. Lower is better." />
       </div>
+      <Recommendations nav={nav} />
+      <div className="view-bar">
+        <div className="seg" role="group" aria-label="View">
+          {(["list", "board"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+              {v === "list" ? "List" : "Board"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {view === "board" ? (
+        <Board tasks={tasks} nav={nav} canEdit={me.role !== "auditor"} meId={me.id} role={me.role} />
+      ) : (
+      <>
       <Tabs label="Filter tasks" value={tab} onValueChange={setTab} items={[{ value: "open", label: "Open", count: lists.open.length }, { value: "mine", label: "Mine", count: lists.mine.length }, { value: "blocked", label: "Blocked", count: lists.blocked.length }, { value: "done", label: "Done", count: lists.done.length }]} />
       {!data ? (
         <div className="loading">Loading…</div>
@@ -44,7 +62,7 @@ export function CompassPage({ nav }: { nav: Nav }) {
           {shown.map((t, i) => (
             <li key={t.id}>
               <button type="button" className="task" onClick={() => nav.openTask(t.id)}>
-                <span className="task-rank">{tab === "done" ? "✓" : i + 1}</span>
+                <span className="task-rank">{tab === "done" ? (t.status === "dropped" ? "–" : "✓") : i + 1}</span>
                 <span className="task-key">{t.key}</span>
                 <span className="task-main">
                   <b>{t.title}</b>
@@ -64,6 +82,8 @@ export function CompassPage({ nav }: { nav: Nav }) {
             </li>
           ))}
         </ol>
+      )}
+      </>
       )}
       <NewTask open={creating} onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); nav.openTask(id); }} />
     </>
@@ -131,5 +151,86 @@ export function NewTask({ open, onClose, onCreated, preset }: { open: boolean; o
         </Button>
       </form>
     </Sheet>
+  );
+}
+
+const COLUMNS: { status: TaskView["status"]; label: string; hint: string }[] = [
+  { status: "todo", label: "To do", hint: "" },
+  { status: "doing", label: "Doing", hint: "" },
+  { status: "blocked", label: "Blocked", hint: "Drop here to add the blocker" },
+  { status: "done", label: "Done", hint: "Drop here to add proof" },
+];
+
+/** Drag cards between columns. Blocked and Done open the task, because they need a reason or proof. */
+function Board({ tasks, nav, canEdit, meId, role }: { tasks: TaskView[]; nav: Nav; canEdit: boolean; meId: string; role: string }) {
+  const { call } = useEnt();
+  const { error, run } = useAction();
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const mayMove = (t: TaskView) => canEdit && !t.workId && isOpen(t) && (role !== "operator" || !t.ownerId || t.ownerId === meId);
+  const drop = (status: TaskView["status"], id: string | null) => {
+    const t = tasks.find((x) => x.id === (id || drag));
+    setDrag(null);
+    setOver(null);
+    if (!t || t.status === status) return;
+    if (status === "todo" || status === "doing") {
+      void run(() => call("POST", `/tasks/${t.id}`, { status }));
+      setNote(`${t.key} moved to ${STATUS_LABEL[status]}`);
+    } else {
+      setNote(status === "done" ? `Add proof of delivery to finish ${t.key}` : `Say what is blocking ${t.key}`);
+      nav.openTask(t.id);
+    }
+  };
+  return (
+    <>
+      <div className="board" aria-label="Task board">
+        {COLUMNS.map((c) => {
+          const col = tasks.filter((t) => t.status === c.status).slice(0, c.status === "done" ? 8 : 50);
+          return (
+            <section
+              key={c.status}
+              className={`board-col ${over === c.status ? "is-over" : ""}`}
+              aria-label={`${c.label}, ${col.length}`}
+              onDragOver={(e) => {
+                if (!drag && !e.dataTransfer.types.includes("text/plain")) return;
+                e.preventDefault();
+                setOver(c.status);
+              }}
+              onDragLeave={() => setOver((o) => (o === c.status ? null : o))}
+              onDrop={(e) => {
+                e.preventDefault();
+                drop(c.status, e.dataTransfer.getData("text/plain"));
+              }}
+            >
+              <h2 className="board-h">
+                {c.label} <span className="tab-n">{col.length}</span>
+              </h2>
+              {drag && c.hint && <p className="board-hint">{c.hint}</p>}
+              <ul className="board-list">
+                {col.map((t) => (
+                  <li key={t.id} draggable={mayMove(t)} onDragStart={(e) => (e.dataTransfer.setData("text/plain", t.id), (e.dataTransfer.effectAllowed = "move"), setDrag(t.id))} onDragEnd={() => (setDrag(null), setOver(null))} className={`card ${drag === t.id ? "is-dragging" : ""} ${mayMove(t) ? "is-movable" : ""}`}>
+                    <button type="button" className="card-btn" onClick={() => nav.openTask(t.id)}>
+                      <span className="card-key">{t.key}</span>
+                      <b className="card-t">{t.title}</b>
+                      <span className="card-meta">{[t.ownerName ?? "Unassigned", t.dueAt && date(t.dueAt), t.goalName].filter(Boolean).join(" · ")}</span>
+                      {t.reasons[0] && <span className="reason">{t.reasons[0]}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {note}
+      </p>
+      <ErrorLine error={error} />
+      <details className="tech">
+        <summary>Using the board</summary>
+        <p>Drag a card to another column. To do and Doing change at once; Blocked and Done open the task so you can say what is in the way or add proof of delivery. Work that delivers an approved decision moves through its delivery review instead. With a keyboard, open a card and change its status there, or press Ctrl+K and type “start CMP-4”.</p>
+      </details>
+    </>
   );
 }

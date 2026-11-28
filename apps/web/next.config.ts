@@ -5,7 +5,7 @@ const config: NextConfig = {
   output: "export",
   trailingSlash: true,
   reactStrictMode: true,
-  transpilePackages: ["@archymedes/engine"],
+  transpilePackages: ["@archymedes/engine", "@archymedes/orion"],
   images: { unoptimized: true },
   poweredByHeader: false,
 };

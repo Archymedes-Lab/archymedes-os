@@ -5,6 +5,7 @@ import type { EntRequest, EntResponse } from "../src/api-types";
 import { EnterpriseApi } from "../src/api";
 import type { BuiltInCompass } from "../src/compass-adapter";
 import { CO_A, CO_B, seedState } from "./fixture-seed";
+import { vaultProvider } from "../src/vault";
 
 const ASOF = "2026-11-18T09:00:00.000Z";
 let clock = Date.parse("2026-11-20T08:00:00.000Z");
@@ -15,7 +16,7 @@ let api: EnterpriseApi;
 
 beforeEach(() => {
   clock = Date.parse("2026-11-20T08:00:00.000Z");
-  api = new EnterpriseApi(seedState(now()), { now });
+  api = new EnterpriseApi(seedState(now()), { now, vault: vaultProvider(new Uint8Array(32).fill(3)) });
   compass = api.compass as BuiltInCompass;
 });
 
@@ -237,7 +238,7 @@ describe("acceptance checks (§11)", () => {
   });
 
   it("an objective without owner, source, baseline period and target date cannot influence rankings", async () => {
-    const r = await post(CO_A.admin, "/objectives", { name: "Gross margin", metricId: CO_A.metric, direction: "increase", targetValue: 1 });
+    const r = await post(CO_A.admin, "/objectives", { name: "Gross margin", metricId: CO_A.metric, direction: "increase", targetValue: 1, autofill: false }); // spec §11: with nothing filled in, it must not steer
     expect(r.status).toBe(201);
     expect(r.body.objective.status).toBe("draft");
     expect(r.body.objective.missing).toEqual(expect.arrayContaining(["owner", "baselinePeriod", "deadline"]));
@@ -287,7 +288,7 @@ describe("company-agnostic configuration", () => {
   });
 
   it("a draft goal becomes active once target, deadline, owner and a data baseline are set", async () => {
-    const created = (await post(CO_A.admin, "/objectives", { name: "Revenue per week", metricId: CO_A.metric, direction: "increase", targetValue: 0 })).body.objective;
+    const created = (await post(CO_A.admin, "/objectives", { name: "Revenue per week", metricId: CO_A.metric, direction: "increase", targetValue: 0, autofill: false })).body.objective; // the manual path: each field set by hand
     expect(created.status).toBe("draft");
     const r = await post(CO_A.admin, `/objectives/${created.id}`, { targetValue: 100_000_00, deadline: "2027-03-31", ownerId: CO_A.lead, baselineFromData: { weeks: 13 } });
     expect(r.status).toBe(200);
@@ -396,5 +397,148 @@ describe("decision rules", () => {
     const d = await newDecision();
     const e = await evaluateDecision(d.id);
     expect(e.result.rankedBy).toBe("expected_profit");
+  });
+});
+
+describe("prime directive", () => {
+  it("recommends work for goals at risk; accepting creates an owned, goal-linked task, and it is not suggested again", async () => {
+    const v = (await get(CO_A.lead, "/directive")).body;
+    expect(v.recommendations.length).toBeGreaterThan(0);
+    expect(v.capacity.map((c: { name: string }) => c.name)).toContain("Operator A");
+    const create = v.recommendations.find((r: { action: string }) => r.action === "create");
+    const a = await post(CO_A.lead, `/directive/${create.key}/accept`, {});
+    expect(a.status).toBe(200);
+    const t = (await get(CO_A.lead, "/tasks")).body.tasks.find((x: { id: string }) => x.id === a.body.taskId);
+    expect(t).toMatchObject({ title: create.title, ownerId: create.ownerId, goalId: create.goalId, origin: create.key });
+    expect((await get(CO_A.lead, "/directive")).body.recommendations.some((r: { key: string }) => r.key === create.key)).toBe(false);
+    expect((await get(CO_A.lead, "/directive")).body.learning.accepted).toBe(1);
+    expect((await post(CO_A.lead, `/directive/${create.key}/accept`, {})).status).toBe(409);
+  });
+
+  it("a lead assigns all unowned work in one go; operators only see their own recommendations and cannot reassign", async () => {
+    await post(CO_A.lead, "/tasks", { title: "Loose end one" });
+    await post(CO_A.lead, "/tasks", { title: "Loose end two" });
+    const opView = (await get(CO_A.operator, "/directive")).body;
+    expect(opView.recommendations.every((r: { ownerId: string }) => r.ownerId === CO_A.operator)).toBe(true);
+    expect((await post(CO_A.operator, "/directive/assign-all", {})).status).toBe(403);
+    const r = await post(CO_A.lead, "/directive/assign-all", {});
+    expect(r.body.assigned).toBeGreaterThanOrEqual(2);
+    const open = (await get(CO_A.lead, "/tasks")).body.tasks.filter((t: { status: string }) => t.status !== "done" && t.status !== "dropped");
+    expect(open.every((t: { ownerId: string | null }) => t.ownerId)).toBe(true);
+  });
+
+  it("dismissing hides a recommendation; dropping a task frees its effort and closes it", async () => {
+    const rec = (await get(CO_A.lead, "/directive")).body.recommendations[0];
+    expect((await post(CO_A.lead, `/directive/${rec.key}/dismiss`, {})).status).toBe(200);
+    expect((await get(CO_A.lead, "/directive")).body.recommendations.some((r: { key: string }) => r.key === rec.key)).toBe(false);
+    const t = (await post(CO_A.lead, "/tasks", { title: "Redesign the logo", ownerId: CO_A.operator, effortDays: 4 })).body.task;
+    const d = await post(CO_A.operator, `/tasks/${t.id}/drop`, { reason: "Not tied to any goal" });
+    expect(d.body.task).toMatchObject({ status: "dropped", dropped: { reason: "Not tied to any goal", savedDays: 4 } });
+    expect((await post(CO_A.operator, `/tasks/${t.id}/done`, { evidenceNote: "x" })).status).toBe(409);
+    expect((await post(CO_A.operator, `/tasks/${t.id}`, { status: "doing" })).status).toBe(409);
+    expect((await get(CO_A.lead, "/directive")).body.savedDays).toBe(4);
+  });
+
+  it("gives each person a prime directive: their best open task", async () => {
+    const t = (await post(CO_A.lead, "/tasks", { title: "Call the ten largest renewals", ownerId: CO_A.operator, impact: 5, goalId: CO_A.objective })).body.task;
+    const p = (await get(CO_A.operator, "/directive")).body.prime;
+    expect(p.task.id).toBe(t.id);
+    expect((await get(CO_A.auditor, "/directive")).body.recommendations).toEqual([]);
+  });
+});
+
+describe("task context", () => {
+  it("is read by the engine, stored sealed, shown decrypted with suggestions, and kept out of the audit trail", async () => {
+    const t = (await post(CO_A.lead, "/tasks", { title: "Renewal outreach" })).body.task;
+    const r = await post(CO_A.lead, `/tasks/${t.id}/notes`, { text: "Waiting on legal review of the $12k Acme renewal; deadline dec 3. Operator A will take it." });
+    expect(r.status).toBe(201);
+    expect(r.body.notes[0]).toMatchObject({ text: expect.stringContaining("Acme"), byName: "Lead A", storage: { alg: "A256GCM" } });
+    expect(r.body.notes[0].facts.amounts[0].value).toBe(12000);
+    expect(r.body.suggestions.map((s: { kind: string }) => s.kind)).toEqual(expect.arrayContaining(["block", "due", "assign"]));
+    expect(r.body.suggestions.find((s: { kind: string }) => s.kind === "block").value).toBe("Waiting on legal review");
+    const replay = await post(CO_A.lead, `/tasks/${t.id}/notes`, { text: "Secret Zeta terms" }, { idempotencyKey: "k-note-1" });
+    expect(replay.status).toBe(201);
+    const stored = JSON.stringify(api.snapshot());
+    expect(stored).not.toContain("Zeta");
+    expect(stored).not.toContain("Acme");
+    expect(stored).not.toContain("legal review");
+    expect((await get(CO_A.lead, "/tasks")).body.tasks.find((x: { id: string }) => x.id === t.id)).toMatchObject({ noteCount: 2 });
+    expect((await get(CO_A.auditor, `/tasks/${t.id}/notes`)).body.notes).toHaveLength(2);
+    expect((await post(CO_A.auditor, `/tasks/${t.id}/notes`, { text: "x" })).status).toBe(403);
+    expect((await get(CO_B.admin, `/tasks/${t.id}/notes`, CO_B.ws)).status).toBe(404);
+  });
+});
+
+describe("review fixes: no repeat rewards, no side effects on refused calls", () => {
+  it("resolving a blocker twice or debriefing twice changes nothing the second time", async () => {
+    const t = (await post(CO_A.lead, "/tasks", { title: "Dup check", ownerId: CO_A.operator })).body.task;
+    const b = (await post(CO_A.operator, `/tasks/${t.id}/blockers`, { text: "Waiting" })).body.task.blockers[0];
+    await post(CO_A.operator, `/tasks/${t.id}/blockers/${b.id}/resolve`, {});
+    const audits = api.snapshot().audit.length;
+    expect((await post(CO_A.operator, `/tasks/${t.id}/blockers/${b.id}/resolve`, {})).status).toBe(200);
+    expect(api.snapshot().audit.length).toBe(audits);
+    await post(CO_A.operator, `/tasks/${t.id}/done`, { evidenceNote: "Live" });
+    expect((await post(CO_A.operator, `/tasks/${t.id}/debrief`, { actualImpact: 3, lesson: "x", assetLeft: "Asset" })).status).toBe(200);
+    const moats = api.snapshot().moats.length;
+    expect((await post(CO_A.operator, `/tasks/${t.id}/debrief`, { actualImpact: 3, lesson: "x", assetLeft: "Asset" })).status).toBe(409);
+    expect(api.snapshot().moats.length).toBe(moats);
+  });
+  it("a refused blocker on a closed task is not stored", async () => {
+    const t = (await post(CO_A.lead, "/tasks", { title: "Closed", ownerId: CO_A.operator })).body.task;
+    await post(CO_A.operator, `/tasks/${t.id}/done`, { evidenceNote: "Live" });
+    expect((await post(CO_A.operator, `/tasks/${t.id}/blockers`, { text: "late" })).status).toBe(409);
+    expect((await get(CO_A.lead, "/tasks")).body.tasks.find((x: { id: string }) => x.id === t.id).blockers).toEqual([]);
+  });
+  it("context from a teammate does not bump the owner's revision; auditors cannot trigger a context sync", async () => {
+    const t = (await post(CO_A.lead, "/tasks", { title: "Lead's task", ownerId: CO_A.lead })).body.task;
+    expect((await post(CO_A.operator, `/tasks/${t.id}/notes`, { text: "Customer called" })).status).toBe(201);
+    expect((await get(CO_A.lead, "/tasks")).body.tasks.find((x: { id: string }) => x.id === t.id).revision).toBe(t.revision);
+    expect((await post(CO_A.auditor, "/shared-context/sync", {})).status).toBe(403);
+  });
+});
+
+describe("progress and activity use the audit trail's real actions", () => {
+  it("an approval earns XP and the Decider achievement, and shows in the activity feed", async () => {
+    const d = await newDecision();
+    const e = await evaluateDecision(d.id);
+    expect((await post(CO_A.lead, `/decisions/${d.id}/choose`, { alternativeId: "alt-lead-follow-up", rationale: "Highest EV." }, { ifRevision: d.revision })).status).toBe(200);
+    expect((await approve(d.id, e.id, d.revision)).status).toBe(201);
+    const p = (await get(CO_A.exec, "/progress")).body;
+    expect(p.achievements.find((a: { key: string }) => a.key === "decider").earned).toBe(true);
+    const feed = (await get(CO_A.lead, "/activity?since=2000-01-01T00:00:00.000Z")).body.items;
+    expect(feed.some((i: { text: string }) => i.text.startsWith("approved"))).toBe(true);
+  });
+  it("the feed is per workspace and rejects a bad date", async () => {
+    await post(CO_A.lead, "/tasks", { title: "Feed me" });
+    const a = (await get(CO_A.lead, "/activity?since=2000-01-01T00:00:00.000Z")).body.items;
+    expect(a[0]).toMatchObject({ who: "Lead A", text: expect.stringContaining("added CMP-"), ref: { kind: "task" } });
+    expect((await get(CO_A.lead, "/activity?since=nope")).status).toBe(400);
+  });
+});
+
+describe("goals fill their own gaps, marked as estimates", () => {
+  it("a bare goal gets an owner, a data source, a baseline, a target and a deadline, each marked to refine", async () => {
+    const r = await post(CO_A.admin, "/objectives", { name: "Get new customers", metricId: "met-refund-rate", direction: "increase", targetValue: 0 });
+    expect(r.status).toBe(201);
+    const o = r.body.objective;
+    expect(o.status).toBe("active");
+    expect(o.missing).toEqual([]);
+    expect(o.assumed.map((a: { field: string }) => a.field).sort()).toEqual(["baselinePeriod", "deadline", "owner", "source", "target"]);
+    expect(o.metricId).not.toBe("met-refund-rate"); // that metric has no data; a measurable one was chosen
+    expect(o.targetValue).toBeGreaterThan(o.baseline.value);
+    // Refining a field removes its estimate mark.
+    const u = await post(CO_A.admin, `/objectives/${o.id}`, { targetValue: o.targetValue * 2 });
+    expect(u.body.objective.assumed.map((a: { field: string }) => a.field)).not.toContain("target");
+  });
+  it("a draft goal no longer blocks a comparison: its gaps are filled first, then Orion runs", async () => {
+    const draft = (await post(CO_A.admin, "/objectives", { name: "Faster renewals", metricId: CO_A.metric, direction: "increase", targetValue: 0, autofill: false })).body.objective;
+    expect((await post(CO_A.admin, `/objectives/${draft.id}/autofill`, {})).body.objective.status).toBe("active");
+  });
+  it("never invents data: with nothing measurable, the source stays missing and says so in plain words", async () => {
+    const api2 = new EnterpriseApi({ ...seedState(now()), rows: [], metrics: seedState(now()).metrics.map((m) => ({ ...m, source: "not mapped" })) }, { now });
+    const r = (await api2.handle(CO_A.admin, { method: "POST", path: ws(CO_A.ws, "/objectives"), body: { name: "Get new customers", metricId: CO_A.metric, direction: "increase", targetValue: 0 } })) as EntResponse<any>;
+    expect(r.body.objective.status).toBe("draft");
+    expect(r.body.objective.missing).toContain("source");
+    expect(r.body.objective.missing).not.toContain("owner");
   });
 });

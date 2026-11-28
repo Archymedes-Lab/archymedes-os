@@ -1,9 +1,12 @@
 {
   "name": "archymedes-os",
   "private": true,
-  "description": "Archymedes OS — Winning = Good Decisions × Effective Execution × Continuous Learning. Orion decides, Compass executes, every cycle learns.",
-  "license": "Apache-2.0",
-  "workspaces": ["packages/*", "apps/*"],
+  "description": "Archymedes OS \u2014 Winning = Good Decisions \u00d7 Effective Execution \u00d7 Continuous Learning. Orion decides, Compass executes, every cycle learns.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "test": "bun run --filter '*' test",
     "typecheck": "bun run --filter '*' typecheck",

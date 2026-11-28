@@ -1,3 +1,5 @@
+import type { EnterpriseOptions } from "./api";
+import type { VaultProvider } from "./vault";
 import type { CompassTask, EnterpriseState, EntRequest, EntResponse, SessionInfo } from "./api-types";
 import { EnterpriseApi } from "./api";
 import { buildWorkspace, validateWorkspaceInput } from "./templates";
@@ -33,7 +35,7 @@ export class EnterpriseHost {
 
   constructor(
     private readonly store: PersistStore,
-    opts: { now?: () => string } = {},
+    private readonly opts: { now?: () => string; vault?: VaultProvider; contextFetch?: (key: string, project: string) => Promise<unknown>; http?: EnterpriseOptions["http"]; publicOrigin?: string } = {},
   ) {
     this.now = opts.now ?? (() => new Date().toISOString());
   }
@@ -44,19 +46,14 @@ export class EnterpriseHost {
   }
 
   private async load(): Promise<void> {
-    let p: Persisted | null = null;
-    try {
-      p = await this.store.load();
-      if (p?.state?.schemaVersion !== 1) p = null;
-    } catch {
-      p = null;
-    }
+    const p = await this.store.load();
+    if (p && p.state?.schemaVersion !== 1) throw new Error("This saved workspace uses an unsupported format. Keep a backup before changing it.");
     this.install(p ?? { state: emptyState(), compass: [], actorId: null });
   }
 
   private install(p: Persisted): void {
     // Compass lives in the workspace store; older saves kept it separately and are ignored.
-    this.api = new EnterpriseApi(p.state, { now: this.now });
+    this.api = new EnterpriseApi(p.state, { now: this.now, vault: this.opts.vault, contextFetch: this.opts.contextFetch, http: this.opts.http, publicOrigin: this.opts.publicOrigin });
     this.actorId = p.actorId;
   }
 

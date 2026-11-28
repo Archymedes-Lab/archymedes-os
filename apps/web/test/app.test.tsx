@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
-import { browserBackend, STATE_KEY, tenantSlices } from "@/lib/backend";
+import { describe, expect, it, vi } from "vitest";
+import { BackendError, browserBackend, STATE_KEY, tenantSlices } from "@/lib/backend";
 import { OsApp } from "@/components/Shell";
 import { LoopDemo } from "@/components/LoopDemo";
 
@@ -21,6 +21,12 @@ describe("loop demo", () => {
 });
 
 describe("onboarding", () => {
+  it("offers sign-in when a cloud session has expired", async () => {
+    const backend = { ...browserBackend(memory(), now), kind: "cloud" as const, session: vi.fn().mockRejectedValue(new BackendError(401, "Sign in to continue.")) };
+    render(<OsApp backend={backend} />);
+    expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/auth/login");
+    expect(screen.queryByLabelText("Company")).not.toBeInTheDocument();
+  });
   it("requires a company and a name before creating", async () => {
     const user = userEvent.setup();
     render(<OsApp backend={browserBackend(memory(), now)} />);

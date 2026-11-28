@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "private": true,
   "type": "module",
-  "license": "Apache-2.0",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "description": "Pure TypeScript engine: Orion evaluator, Compass tasks, outcomes, learning loop and the Enterprise API. No Node or browser dependencies.",
   "exports": {
     "./*": "./src/*.ts"
@@ -17,5 +17,8 @@
     "fast-check": "^4.11.0",
     "typescript": "^5.7.0",
     "vitest": "^2.1.9"
+  },
+  "dependencies": {
+    "@archymedes/orion": "workspace:*"
   }
 }

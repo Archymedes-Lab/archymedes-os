@@ -11,6 +11,24 @@ function memoryStore() {
 const input: WorkspaceInput = { companyName: "Northwind", businessModel: "services", currency: "GBP", timezone: "Europe/London", fiscalYearStartMonth: 4, admin: { name: "Jo Bloggs", title: "COO" }, sampleData: false };
 
 describe("EnterpriseHost — company-agnostic start", () => {
+  it("does not replace an unreadable saved workspace with an empty one", async () => {
+    let saves = 0;
+    const h = new EnterpriseHost({ load: async () => { throw new Error("Storage unavailable"); }, save: async () => { saves++; } });
+    await expect(h.session()).rejects.toThrow("Storage unavailable");
+    await expect(h.createWorkspace(input)).rejects.toThrow("Storage unavailable");
+    expect(saves).toBe(0);
+  });
+
+  it("preserves a saved workspace with an unsupported schema", async () => {
+    const store = memoryStore();
+    const h = new EnterpriseHost(store, { now });
+    await h.createWorkspace(input);
+    const saved = (await store.load())!;
+    saved.state.schemaVersion = 2 as 1;
+    await store.save(saved);
+    await expect(new EnterpriseHost(store, { now }).session()).rejects.toThrow("unsupported format");
+    expect((await store.load())!.state.schemaVersion).toBe(2);
+  });
   it("starts with no workspace and no identities", async () => {
     const h = new EnterpriseHost(memoryStore(), { now });
     expect(await h.session()).toEqual({ actorId: null, identities: [] });

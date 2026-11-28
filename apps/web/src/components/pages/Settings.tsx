@@ -4,6 +4,10 @@ import { useState } from "react";
 import type { AuditEvent, BusinessProfile, Member, PolicyVersion } from "@archymedes/engine/api-types";
 import { minorDigits } from "@archymedes/engine/money";
 import { date, ROLE, useAction, useEnt, useGet } from "@/lib/client";
+import { downloadText } from "@/lib/memo";
+import { SharedContextSettings } from "../SharedContext";
+import { AiSettings } from "../Ai";
+import { usePref } from "@/lib/prefs";
 import { Button, ErrorLine, Facts, Field, PageHead, Section, Select, Sheet } from "../ui";
 
 const ROLES: Member["role"][] = ["executive", "lead", "operator", "finance", "auditor", "admin"];
@@ -19,6 +23,24 @@ export function SettingsPage({ onReset, onNewWorkspace }: { onReset(): void; onN
   const [profile, setProfile] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [invite, setInvite] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<File | null>(null);
+  const [includeKey, setIncludeKey] = useState(true);
+  const [game, setGame] = usePref("game", true);
+  const backup = async () => {
+    if (!backend.backup) return;
+    downloadText(`archymedes-backup-${new Date().toISOString().slice(0, 10)}.json`, await backend.backup({ includeKey }), "application/json");
+  };
+  const restore = async (f: File) => {
+    setRestoreError(null);
+    try {
+      await backend.restore!(await f.text());
+      window.location.reload();
+    } catch (e) {
+      setRestoreError(e instanceof Error ? e.message : String(e));
+      setRestoring(null);
+    }
+  };
   const p = info.data?.policy;
   const cur = info.data?.profile.currency ?? "USD";
   const unit = 10 ** minorDigits(cur);
@@ -34,6 +56,19 @@ export function SettingsPage({ onReset, onNewWorkspace }: { onReset(): void; onN
   return (
     <>
       <PageHead index="08" title="Settings" lede="Company, rules for decisions, and who does what. Rule changes apply from now on as a new version." />
+      {/* Jump within the page. Buttons, not #links: the hash is the app's page route. */}
+      <nav className="jump" aria-label="Settings sections">
+        {["Company", "Team", "Decision rules", "Shared context", "AI models", "Backup", "Display", "Audit trail"].map((t) => (
+          <button
+            key={t}
+            type="button"
+            className="jump-link"
+            onClick={() => [...document.querySelectorAll<HTMLElement>("main section[aria-labelledby] h2")].find((h) => h.textContent?.startsWith(t))?.closest("section")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          >
+            {t}
+          </button>
+        ))}
+      </nav>
       <div className="cols">
         <div>
           <Section title="Company" aside={admin && <Button size="sm" onClick={() => setProfile(true)}>Edit</Button>}>
@@ -50,6 +85,65 @@ export function SettingsPage({ onReset, onNewWorkspace }: { onReset(): void; onN
               />
             )}
           </Section>
+          <Section title="Display" aside={<span className="muted">this browser</span>}>
+            <label className="check-line">
+              <input type="checkbox" checked={game} onChange={(e) => setGame(e.target.checked)} /> Show XP, levels and achievements
+            </label>
+            <p className="note">
+              Components, content map and conventions: <a href="/design/">design system</a>.
+            </p>
+          </Section>
+          <SharedContextSettings />
+          <AiSettings />
+          {backend.kind === "browser" && backend.backup && (
+            <Section title="Backup">
+              <p className="note">
+                Everything here lives in this browser, including your track record and attached document files. Clearing site data erases it. Download a backup regularly, or to move to another computer. Older backups may not contain attached files.
+              </p>
+              <label className="check-line">
+                <input type="checkbox" checked={includeKey} onChange={(e) => setIncludeKey(e.target.checked)} /> Include the key that unlocks task context
+              </label>
+              <p className="note">{includeKey ? "Anyone with this file can read your task notes. Keep it private." : "Notes stay sealed in this file and cannot be read after a restore elsewhere."}</p>
+              <div className="actions">
+                <Button variant="primary" disabled={busy} onClick={() => void run(backup)}>
+                  Download backup
+                </Button>
+                {admin && (
+                  <label className="btn btn-secondary">
+                    Restore from backup
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      className="sr-only"
+                      aria-label="Backup file"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) setRestoring(f);
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+              {restoring && (
+                <div className="confirm">
+                  <p>
+                    <b>Replace everything in this browser with {restoring.name}?</b> The current workspace is overwritten. Download a backup of it first if you may need it.
+                  </p>
+                  <div className="actions">
+                    <Button variant="danger" onClick={() => void restore(restoring)}>
+                      Replace and reload
+                    </Button>
+                    <Button variant="ghost" onClick={() => setRestoring(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <ErrorLine error={restoreError} />
+              <ErrorLine error={error} />
+            </Section>
+          )}
           <Section title={`Decision rules · v${p?.version ?? "…"}`}>
             {d && (
               <form

@@ -1,6 +1,8 @@
 import { EnterpriseApi } from "@archymedes/engine/api";
+import type { EnterpriseOptions } from "@archymedes/engine/api";
 import type { EnterpriseState, EntRequest, EntResponse, Role } from "@archymedes/engine/api-types";
 import { emptyState } from "@archymedes/engine/host";
+import type { VaultProvider } from "@archymedes/engine/vault";
 import type { WorkspaceSlices } from "@archymedes/engine/templates";
 import { loadState, saveState } from "./store";
 import type { Kv } from "./store";
@@ -22,12 +24,16 @@ export class TenantCore {
   constructor(
     private readonly kv: Kv,
     private readonly now: () => string,
+    private readonly vault?: VaultProvider,
+    private readonly contextFetch?: (key: string, project: string) => Promise<unknown>,
+    private readonly http?: EnterpriseOptions["http"],
+    private readonly publicOrigin?: string,
   ) {}
 
   private async ensure(): Promise<EnterpriseApi | null> {
     if (!this.loaded) {
       const st = await loadState(this.kv);
-      if (st) this.api = new EnterpriseApi(st, { now: this.now });
+      if (st) this.api = new EnterpriseApi(st, { now: this.now, vault: this.vault, contextFetch: this.contextFetch, http: this.http, publicOrigin: this.publicOrigin });
       this.loaded = true;
     }
     return this.api;
@@ -58,8 +64,18 @@ export class TenantCore {
     st.forecasts.push(...w.forecasts);
     st.outbox.push(...w.outbox);
     st.tasks = [...(w.tasks ?? [])];
+    st.sources = (w.sources ?? []).map((source) => ({ ...source, hasSecret: false }));
+    st.documents = [...(w.documents ?? [])];
+    // Context moved from another host arrives opened over TLS and is sealed here under this workspace's key.
+    if (w.noteTransfers?.length && this.vault) {
+      const vault = await this.vault(w.tenant.id);
+      for (const n of w.noteTransfers) {
+        const task = st.tasks.find((t) => t.id === n.taskId);
+        if (task) (task.notes ??= []).push({ id: n.id, at: n.at, by: n.by, sealed: await vault.seal(n.payload) });
+      }
+    }
     for (const a of w.audit) st.audit.push({ ...a, seq: ++st.seq });
-    this.api = new EnterpriseApi(st, { now: this.now });
+    this.api = new EnterpriseApi(st, { now: this.now, vault: this.vault, contextFetch: this.contextFetch, http: this.http, publicOrigin: this.publicOrigin });
     await saveState(this.kv, st);
   }
 

@@ -1,0 +1,352 @@
+{
+  "$schema": "https://github.com/garrytan/gstack/docs/pregate.md#pregate-v1",
+  "runner": null,
+  "dependencies": {
+    "apps/web/src/components/ErrorBoundary.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/lib/memo.ts": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/api/package.json": [
+      "apps/api/test/hosted.test.ts",
+      "apps/api/test/session.test.ts",
+      "apps/api/test/store.test.ts"
+    ],
+    "apps/api/src/index.ts": [
+      "apps/api/test/hosted.test.ts",
+      "apps/api/test/session.test.ts",
+      "apps/api/test/store.test.ts"
+    ],
+    "apps/api/tsconfig.json": [
+      "apps/api/test/hosted.test.ts",
+      "apps/api/test/session.test.ts",
+      "apps/api/test/store.test.ts"
+    ],
+    "apps/api/wrangler.toml": [
+      "apps/api/test/hosted.test.ts",
+      "apps/api/test/session.test.ts",
+      "apps/api/test/store.test.ts"
+    ],
+    "apps/web/app/app/page.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/app/globals.css": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/app/join/page.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/app/layout.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/app/page.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/e2e/serve.mjs": [
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/eslint.config.mjs": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/next-env.d.ts": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/next.config.ts": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/package.json": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/playwright.config.ts": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/public/_headers": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/Guide.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/LoopDemo.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/Onboarding.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/Shell.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Advantages.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Compass.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Data.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Decisions.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Goals.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Learning.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Settings.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/TaskSheet.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/pages/Today.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/ui.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/components/viz.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/lib/backend.ts": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/lib/client.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/src/lib/files.ts": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/test/setup.ts": [
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/tsconfig.json": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/tsconfig.tsbuildinfo": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "apps/web/vitest.config.mts": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx",
+      "apps/web/test/decision-form.test.ts"
+    ],
+    "packages/engine/package.json": [
+      "packages/engine/test/aftermath.test.ts",
+      "packages/engine/test/api.test.ts",
+      "packages/engine/test/compass.test.ts",
+      "packages/engine/test/domain.test.ts",
+      "packages/engine/test/evaluator.test.ts",
+      "packages/engine/test/forecast.test.ts",
+      "packages/engine/test/host.test.ts",
+      "packages/engine/test/invariants.test.ts",
+      "packages/engine/test/sha256.test.ts",
+      "packages/engine/test/sources.test.ts",
+      "packages/engine/test/templates.test.ts",
+      "packages/engine/test/winning.test.ts"
+    ],
+    "packages/engine/tsconfig.json": [
+      "packages/engine/test/aftermath.test.ts",
+      "packages/engine/test/api.test.ts",
+      "packages/engine/test/compass.test.ts",
+      "packages/engine/test/domain.test.ts",
+      "packages/engine/test/evaluator.test.ts",
+      "packages/engine/test/forecast.test.ts",
+      "packages/engine/test/host.test.ts",
+      "packages/engine/test/invariants.test.ts",
+      "packages/engine/test/sha256.test.ts",
+      "packages/engine/test/sources.test.ts",
+      "packages/engine/test/templates.test.ts",
+      "packages/engine/test/winning.test.ts"
+    ],
+    ".github/workflows/ci.yml": [
+      "packages/engine/test/api.test.ts",
+      "apps/api/test/hosted.test.ts",
+      "apps/web/test/app.test.tsx"
+    ],
+    "bun.lock": [
+      "packages/engine/test/api.test.ts",
+      "apps/api/test/hosted.test.ts",
+      "apps/web/test/app.test.tsx"
+    ],
+    "package.json": [
+      "packages/engine/test/api.test.ts",
+      "apps/api/test/hosted.test.ts",
+      "apps/web/test/app.test.tsx"
+    ],
+    "apps/web/src/lib/commands.ts": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/src/lib/prefs.ts": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/src/lib/site.ts": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/src/lib/speech.ts": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/app/robots.ts": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/app/sitemap.ts": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/app/manifest.ts": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/app/app/layout.tsx": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/app/join/layout.tsx": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/app/not-found.tsx": [
+      "apps/web/test/site.test.tsx",
+      "apps/web/e2e/journey.spec.ts"
+    ],
+    "apps/web/src/components/CommandBar.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx"
+    ],
+    "apps/web/src/components/Directive.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx"
+    ],
+    "apps/web/src/components/Widgets.tsx": [
+      "apps/web/e2e/journey.spec.ts",
+      "apps/web/test/app.test.tsx"
+    ],
+    "packages/vault/package.json": [
+      "packages/vault/test/vault.test.ts",
+      "packages/vault/test/connectors.test.ts",
+      "packages/vault/test/ops.test.ts"
+    ],
+    "packages/vault/tsconfig.json": [
+      "packages/vault/test/vault.test.ts",
+      "packages/vault/test/connectors.test.ts",
+      "packages/vault/test/ops.test.ts"
+    ],
+    "packages/orion/package.json": [
+      "packages/orion/test/orion/calibration.test.js",
+      "packages/orion/test/orion/creative-invariants.test.js",
+      "packages/orion/test/orion/duel.test.js",
+      "packages/orion/test/compass/influence.test.ts",
+      "packages/engine/test/orion-verdict.test.ts"
+    ],
+    "packages/orion/tsconfig.json": [
+      "packages/orion/test/orion/calibration.test.js",
+      "packages/orion/test/orion/creative-invariants.test.js",
+      "packages/orion/test/orion/duel.test.js",
+      "packages/orion/test/compass/influence.test.ts",
+      "packages/engine/test/orion-verdict.test.ts"
+    ],
+    "packages/orion/src/**": [
+      "packages/orion/test/orion/calibration.test.js",
+      "packages/orion/test/orion/creative-invariants.test.js",
+      "packages/orion/test/orion/duel.test.js",
+      "packages/orion/test/compass/influence.test.ts",
+      "packages/engine/test/orion-verdict.test.ts"
+    ],
+    "packages/orion/types/**": [
+      "packages/orion/test/orion/calibration.test.js",
+      "packages/orion/test/orion/creative-invariants.test.js",
+      "packages/orion/test/orion/duel.test.js",
+      "packages/orion/test/compass/influence.test.ts",
+      "packages/engine/test/orion-verdict.test.ts"
+    ],
+    "scripts/sync-orion.ts": [
+      "packages/orion/test/orion/calibration.test.js",
+      "packages/orion/test/orion/creative-invariants.test.js",
+      "packages/orion/test/orion/duel.test.js",
+      "packages/orion/test/compass/influence.test.ts",
+      "packages/engine/test/orion-verdict.test.ts"
+    ],
+    "apps/web/app/vault/drive/layout.tsx": [
+      "apps/web/test/vault-drive.test.tsx"
+    ]
+  },
+  "empty_lanes": [],
+  "selection": {},
+  "warn": [],
+  "strays": {
+    "allow": []
+  }
+}

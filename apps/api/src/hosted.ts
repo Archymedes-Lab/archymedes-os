@@ -196,7 +196,8 @@ export class Hosted {
           const digits = new Intl.NumberFormat("en", { style: "currency", currency: cur }).resolvedOptions().maximumFractionDigits ?? 2;
           lines.push([inv.id, new Date(inv.created * 1000).toISOString().slice(0, 10), (inv.amount_paid / 10 ** digits).toFixed(digits), cur, inv.customer ?? ""].join(","));
         }
-        if (!body.has_more || !body.data.length) break;
+        if (!body.has_more) break;
+        if (!body.data.length || page === 19) throw await fail("Stripe still has more invoice pages. No invoices were imported; upload a full Stripe CSV export to include the complete history.");
         after = body.data[body.data.length - 1].id;
       }
       csv = lines.join("\n");
@@ -205,8 +206,8 @@ export class Hosted {
         await this.call(workspaceId, memberId, { method: "POST", path: `${base}/sources/${sourceId}`, body: { mapping: { externalId: "id", occurredAt: "date", amount: "amount", currency: "currency", defaultCurrency: me.profile.currency, extra: { customer: "customer" } } } });
       }
     } else throw new HostedError(409, "This source is filled by uploads, not syncing.");
-    const r = await this.call<{ imported: number; preview: { duplicates: unknown[] } }>(workspaceId, memberId, { method: "POST", path: `${base}/sources/${sourceId}/ingest`, body: { csv } });
-    return { imported: r.imported, duplicates: r.preview.duplicates.length };
+    const r = await this.call<{ imported: number; counts: { duplicates: number } }>(workspaceId, memberId, { method: "POST", path: `${base}/sources/${sourceId}/ingest`, body: { csv } });
+    return { imported: r.imported, duplicates: r.counts.duplicates };
   }
 
   // ---- documents ----

@@ -38,7 +38,7 @@ const toCompass = (t: Task, workspace: string): CompassTask => ({
   title: t.title,
   doneWhen: t.doneWhen,
   assignee: t.ownerId ?? "",
-  status: t.status === "done" ? "done" : t.status === "todo" ? "todo" : "doing",
+  status: t.status === "done" || t.status === "dropped" ? "done" : t.status === "todo" ? "todo" : "doing",
   createdAt: t.createdAt,
 });
 

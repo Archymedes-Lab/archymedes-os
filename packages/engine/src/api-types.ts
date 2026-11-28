@@ -1,5 +1,11 @@
 import type { Freshness } from "./metrics";
 import type { LoopStrength } from "./winning";
+import type { Diagnosis, TrackRecord } from "./aftermath";
+import type { DirectiveLog, MemberLoad, Recommendation } from "./directive";
+import type { ContextFacts, ContextSuggestion } from "./context";
+import type { Sealed } from "./vault";
+import type { SharedContext } from "./shared-context";
+import type { OrionVerdict } from "./orion-verdict";
 import type {
   AlternativeInput,
   ComparisonMethod,
@@ -128,6 +134,10 @@ export interface Objective {
   interventionGoal: GoalSpec;
   status: "draft" | "active";
   missing: string[];
+  /** Fields the system filled in because they were not given: estimates to refine, each with why. */
+  assumed?: { field: "owner" | "source" | "baselinePeriod" | "deadline" | "target"; note: string }[];
+  /** Set when a goal was created with autofill off: its gaps are only ever filled by hand. */
+  manual?: boolean;
   createdAt: Iso;
 }
 
@@ -157,6 +167,8 @@ export interface Decision {
   latestEvaluationId: string | null;
   cancelledReason: string | null;
   history: StateChange[];
+  /** The decision whose reviewed outcome prompted this one: the lineage of a revised or expanded bet. */
+  followUpOf?: string | null;
   createdAt: Iso;
   updatedAt: Iso;
 }
@@ -266,7 +278,7 @@ export const MOAT_KINDS: { kind: MoatKind; label: string }[] = [
   { kind: "know_how", label: "Know-how" },
 ];
 
-export type TaskStatus = "todo" | "doing" | "blocked" | "done";
+export type TaskStatus = "todo" | "doing" | "blocked" | "done" | "dropped";
 
 /** A Compass task: owner, done-when criteria, blockers, proof of delivery and a debrief. */
 export interface Task {
@@ -298,6 +310,12 @@ export interface Task {
   completedAt: Iso | null;
   evidenceNote: string | null;
   debrief: { actualImpact: number; lesson: string; assetLeft: string | null; at: Iso; by: string } | null;
+  /** Why the work was stopped, when it was dropped instead of finished. */
+  dropped?: { reason: string; at: Iso; by: string; savedDays: number };
+  /** The recommendation it came from, when the system proposed it. */
+  origin?: string;
+  /** Context notes, sealed: only who added each and when is readable without the workspace key. */
+  notes?: { id: string; at: Iso; by: string; sealed: Sealed }[];
   revision: number;
 }
 
@@ -449,6 +467,14 @@ export interface EnterpriseState {
   moats: MoatAsset[];
   /** Compass tasks. Optional so stores saved before Compass moved inside still load. */
   tasks?: Task[];
+  /** OpenRouter connection per workspace: the key is sealed; only its last four characters are readable. */
+  aiConfig?: { tenantId: string; sealedKey: Sealed; keyHint: string; model: string; connectedBy: string; connectedAt: Iso }[];
+  /** Model calls per workspace per day, for the spend ceiling and the Settings readout. */
+  aiUsage?: { tenantId: string; day: string; calls: number; promptTokens: number; completionTokens: number }[];
+  /** Link to ctx-engine shared project context: key and snapshot sealed with the workspace vault. */
+  sharedContext?: SharedContextLink[];
+  /** Accepted and dismissed recommendations: how the prime directive learns what this company acts on. */
+  directives?: DirectiveLog[];
   sources?: Source[];
   documents?: DocumentRecord[];
   audit: AuditEvent[];
@@ -531,6 +557,8 @@ export interface TodayView {
   gettingStarted: { key: string; label: string; hint: string; done: boolean }[];
   defensibility: Defensibility;
   tasks: TaskView[];
+  revisits: Revisit[];
+  trackRecord: TrackRecord;
 }
 
 export interface Defensibility {
@@ -542,7 +570,67 @@ export interface Defensibility {
   taskCalibration: { n: number; meanAbsError: number | null; bias: number | null };
 }
 
-export interface TaskView extends Task {
+export interface RecommendationView extends Recommendation {
+  ownerName: string | null;
+  goalName: string | null;
+}
+
+/** GET /directive: the prime directive for the caller, the recommendations and the team's load. */
+export interface DirectiveView {
+  prime: { task: TaskView; why: string[] } | { recommendation: RecommendationView } | null;
+  recommendations: RecommendationView[];
+  capacity: (MemberLoad & { name: string })[];
+  capacityDays: number;
+  learning: { accepted: number; dismissed: number };
+  /** Days of planned work the drop recommendations would free. */
+  freeableDays: number;
+  /** Days of work already dropped instead of done. */
+  savedDays: number;
+}
+
+export interface SharedContextLink {
+  tenantId: string;
+  project: string;
+  sealedKey: Sealed;
+  /** Last four characters of the key, to tell keys apart. */
+  keyHint: string;
+  snapshot: Sealed | null;
+  revision: number | null;
+  headHash: string | null;
+  syncedAt: Iso | null;
+  lastError: string | null;
+  connectedBy: string;
+  connectedAt: Iso;
+}
+
+/** GET /shared-context: decrypted for the caller; the key itself is never returned. */
+export type SharedContextView =
+  | { connected: false; canConnect: boolean }
+  | { connected: true; canConnect: boolean; project: string; keyHint: string; revision: number | null; headHash: string | null; syncedAt: Iso | null; lastError: string | null; context: SharedContext | null; unworked: SharedContext["priorities"]; storage: { alg: string; kid: string } };
+
+/** A decrypted context note with what the engine read from it. */
+export interface TaskNoteView {
+  id: string;
+  at: Iso;
+  by: string;
+  byName: string;
+  text: string;
+  /** Sealed under a key this workspace does not hold (e.g. restored without it). */
+  unreadable?: boolean;
+  facts: ContextFacts;
+  /** How it is stored: shown behind a disclosure, never needed to use it. */
+  storage: { alg: string; kid: string; bytes: number };
+}
+
+export interface TaskNotesResponse {
+  notes: TaskNoteView[];
+  suggestions: ContextSuggestion[];
+}
+
+export interface TaskView extends Omit<Task, "notes"> {
+  noteCount: number;
+  /** Compass's simulation over Orion's beliefs: how often first, how often top five, likely rank range. */
+  compass: { pFirst: number; pTop: number; rankLo: number; rankHi: number } | null;
   score: number | null;
   reasons: string[];
   ownerName: string | null;
@@ -561,7 +649,42 @@ export interface DecisionDetail {
   policy: PolicyVersion;
   canApprove: boolean;
   canEdit: boolean;
+  /** One diagnosis per outcome, keyed by outcome id: what the measurement says about the forecast. */
+  aftermath: Record<string, Diagnosis>;
+  /** The workspace's forecasting track record, and the forecast adjusted by it. */
+  trackRecord: TrackRecord;
+  adjustedEvRevenueMinor: number | null;
+  /** Orion's own engine on the latest evaluation: JEV bands, robustness, confidence, decide-now-or-learn. */
+  orion: OrionVerdict | null;
+  /** Reviewed outcomes of other decisions on the same goal. */
+  lessons: Lesson[];
+  parent: { id: string; title: string } | null;
+  followUps: { id: string; title: string; state: DecisionState }[];
 }
+
+export interface Lesson {
+  decisionId: string;
+  title: string;
+  lesson: string;
+  next: Outcome["next"];
+  status: Outcome["status"];
+  realization: number | null;
+  headline: string;
+  at: Iso;
+}
+
+/** A reviewed outcome whose revisit date has come (or comes this week) and has no follow-up yet. */
+export interface Revisit {
+  outcomeId: string;
+  decisionId: string;
+  title: string;
+  lesson: string;
+  next: "expand" | "revise";
+  revisitOn: string;
+  overdue: boolean;
+}
+
+export type OutcomeRow = Outcome & { decisionTitle: string; diagnosis: Diagnosis };
 
 export interface SessionInfo {
   actorId: string | null;

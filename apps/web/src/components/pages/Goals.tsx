@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { KpiCard, Member, MetricDefinition, Objective, TodayView } from "@archymedes/engine/api-types";
 import { minorDigits } from "@archymedes/engine/money";
-import { date, metricValue, pct, ROLE, useAction, useEnt, useGet } from "@/lib/client";
+import { date, metricValue, pct, ROLE, useAction, useEnt, useGet, goalStatus } from "@/lib/client";
 import { Button, Chip, Empty, ErrorLine, Field, Figure, PageHead, Select, Sheet } from "../ui";
 import { TrendChart } from "../viz";
 import { Attachments } from "./Data";
@@ -13,16 +13,19 @@ const NEEDS: Record<string, string> = { owner: "an owner", source: "data (import
 export function GoalsPage() {
   const { data, error } = useGet<{ objectives: Objective[]; kpis: KpiCard[] }>("/objectives");
   const today = useGet<TodayView>("/today");
-  const { me } = useEnt();
+  const { me, call } = useEnt();
   const [setup, setSetup] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const { busy: filling, error: fillError, run } = useAction();
+  const fill = (id: string) => run(() => call("POST", `/objectives/${id}/autofill`, {}));
   if (error) return <ErrorLine error={error.message} />;
   if (!data) return <div className="loading">Loading…</div>;
   const admin = me.role === "admin";
   return (
     <>
-      <PageHead index="02" title="Goals" lede="One measurable target each. A goal steers decisions once it has an owner, data, a baseline, a target and a date." actions={admin && <Button variant="primary" onClick={() => setCreating(true)}>New goal</Button>} />
+      <PageHead index="02" title="Goals" lede="One measurable target each. Anything you leave out is filled in as an estimate you can refine later." actions={admin && <Button variant="primary" onClick={() => setCreating(true)}>New goal</Button>} />
       {data.kpis.length === 0 && <Empty>No goals yet.</Empty>}
+      <ErrorLine error={fillError} />
       <div className="goals">
         {data.kpis.map((k, i) => {
           const o = data.objectives.find((x) => x.id === k.objectiveId)!;
@@ -37,13 +40,38 @@ export function GoalsPage() {
               <div className="goal-body">
                 <div className="goal-head">
                   <h2 id={`g-${k.objectiveId}`}>{k.name}</h2>
-                  {k.status === "active" ? <Chip tone="good">Steering decisions</Chip> : <Chip tone="warn">Needs {o.missing.map((m) => NEEDS[m]?.replace(/ \(.*\)$/, "") ?? m).join(", ")}</Chip>}
+                  {k.status === "active" ? <Chip tone={goalStatus(g?.pWin).tone}>{goalStatus(g?.pWin).label}</Chip> : <Chip tone="warn">Needs {o.missing.map((m) => NEEDS[m]?.replace(/ \(.*\)$/, "") ?? m).join(", ")}</Chip>}
+                  {admin && k.status === "draft" && !(o.missing.length === 1 && o.missing[0] === "source") && (
+                    <Button size="sm" variant="primary" disabled={filling} onClick={() => fill(o.id)}>
+                      Fill the rest for me
+                    </Button>
+                  )}
                   {admin && (
-                    <Button size="sm" variant={k.status === "draft" ? "primary" : "secondary"} onClick={() => setSetup(o.id)}>
-                      {k.status === "draft" ? "Finish setup" : "Edit"}
+                    <Button size="sm" variant={k.status === "draft" ? "secondary" : "ghost"} onClick={() => setSetup(o.id)}>
+                      {k.status === "draft" ? "Set it myself" : "Edit"}
                     </Button>
                   )}
                 </div>
+                {(o.assumed?.length ?? 0) > 0 && (
+                  <details className="est">
+                    <summary>
+                      <span className="est-tag">Estimated</span> {o.assumed!.map((a) => EST[a.field]).join(", ")}. Good enough to steer now; refine any time.
+                    </summary>
+                    <ul>
+                      {o.assumed!.map((a) => (
+                        <li key={a.field}>
+                          <b>{EST[a.field]}</b> {a.note}
+                        </li>
+                      ))}
+                    </ul>
+                    {admin && (
+                      <Button size="sm" variant="secondary" onClick={() => setSetup(o.id)}>
+                        Refine
+                      </Button>
+                    )}
+                  </details>
+                )}
+                {k.status === "draft" && o.missing.includes("source") && <p className="note">No data measures this yet. Import a CSV on the Data page; everything else can be filled in for you.</p>}
                 <div className="figs figs-5">
                   <Figure label="Chance of winning" value={g?.pWin == null ? "—" : pct(g.pWin)} explain="P(Win | X): chance of meeting the target by the date, from the trend plus approved work." size="l" />
                   <Figure label="Now" value={metricValue(k.actual, k.unit, k.currency, true)} sub={k.unit === "money" ? "last 13 weeks" : "latest week"} />
@@ -87,6 +115,8 @@ export function GoalsPage() {
     </>
   );
 }
+
+const EST: Record<string, string> = { owner: "Owner", source: "Data source", baselinePeriod: "Baseline", deadline: "Deadline", target: "Target" };
 
 function GoalSetup({ objective, kpi, onClose }: { objective: Objective; kpi: KpiCard; onClose(): void }) {
   const { call } = useEnt();

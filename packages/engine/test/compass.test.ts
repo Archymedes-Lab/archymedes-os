@@ -9,10 +9,20 @@ const task = (over: Partial<Task>): Task => ({
 });
 
 describe("Compass ranking", () => {
-  it("score = impact × confidence × (1 + ¼·moat strength) ÷ effort × urgency, highest first", () => {
-    const r = rankTasks([task({ id: "a", impact: 2 }), task({ id: "b", impact: 5 }), task({ id: "c", impact: 4, moat: { kind: "integration", note: "", strength: 4 } })], NOW);
-    expect(r.map((x) => x.task.id)).toEqual(["c", "b", "a"]);
-    expect(r[0].score).toBeCloseTo((4 * 0.5 * 2) / 2, 12);
+  it("ranks by Compass's value model: more impact and a lasting advantage rise, more effort sinks", () => {
+    const r = rankTasks([task({ id: "a", impact: 2 }), task({ id: "b", impact: 5 }), task({ id: "c", impact: 5, moat: { kind: "integration", note: "", strength: 4 } }), task({ id: "slow", impact: 5, effortDays: 20 })], NOW);
+    // Cost of delay ÷ effort (WSJF): a 20-day task waits behind small ones even at high impact.
+    expect(r.map((x) => x.task.id)).toEqual(["c", "b", "a", "slow"]);
+    expect(r[0].score).toBeGreaterThan(r[1].score);
+    expect(r[0].compass).toMatchObject({ pFirst: expect.any(Number), rankLo: expect.any(Number) });
+  });
+  it("is deterministic, and learns from debriefs like Compass: overestimated impact is corrected", () => {
+    const items = [task({ id: "x", impact: 4 }), task({ id: "y", impact: 3, effortDays: 1 })];
+    expect(rankTasks(items, NOW)).toEqual(rankTasks(items, NOW));
+    const humbling = Array.from({ length: 6 }, (_, i) => task({ id: `d${i}`, status: "done", impact: 5, debrief: { actualImpact: 1, lesson: "", assetLeft: null, at: NOW, by: "u" } }));
+    const before = rankTasks(items, NOW).find((r) => r.task.id === "x")!.score;
+    const after = rankTasks([...items, ...humbling], NOW).find((r) => r.task.id === "x")!.score;
+    expect(after).toBeLessThan(before);
   });
   it("explains each rank in plain words", () => {
     const [x] = rankTasks([task({ impact: 5, effortDays: 0.5, moat: { kind: "decision_data", note: "", strength: 3 }, dueAt: "2026-11-27T00:00:00.000Z" })], NOW);

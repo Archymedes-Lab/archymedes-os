@@ -15,17 +15,19 @@ const lee = { sub: "user_lee", email: "lee@northwind.example", name: "Lee" };
 let hosted: Hosted;
 let files: Map<string, Uint8Array>;
 let fetched: { url: string; auth: string | null }[];
+let stripeHasMore = false;
 const fetcher = async (url: string, init?: RequestInit) => {
   fetched.push({ url, auth: new Headers(init?.headers).get("Authorization") });
   if (url.startsWith("https://sheet.example/")) return new Response("id,date,amount\nG-1,2026-11-20,12.50\nG-2,2026-11-21,7.00");
   if (url.startsWith("https://api.stripe.com/v1/invoices"))
-    return Response.json({ data: [{ id: "in_1", status: "paid", amount_paid: 129900, currency: "gbp", created: 1795000000, customer: "cus_1" }], has_more: false });
+    return Response.json({ data: [{ id: "in_1", status: "paid", amount_paid: 129900, currency: "gbp", created: 1795000000, customer: "cus_1" }], has_more: stripeHasMore });
   return new Response("nope", { status: 404 });
 };
 beforeEach(() => {
   const tenants = new Map<string, TenantCore>();
   files = new Map();
   fetched = [];
+  stripeHasMore = false;
   hosted = new Hosted({
     directory: new DirectoryCore(memoryKv(), now),
     tenant: (ws) => {
@@ -92,12 +94,18 @@ describe("moving a browser trial into the cloud", () => {
   it("imports the local workspace with fresh ids and the uploader as its admin", async () => {
     let n = 0;
     const local = buildWorkspace({ ...input, companyName: "Trial Co" }, now(), (p) => `${p}-local-${++n}`);
+    local.sources = [{ id: "local-source", tenantId: local.tenant.id, kind: "stripe", name: "Imported Stripe", url: null, mapping: null, createdAt: now(), createdBy: local.members[0].id, lastSyncAt: null, lastResult: null, lastError: null, hasSecret: true }];
+    local.documents = [{ id: "local-doc", tenantId: local.tenant.id, name: "evidence.txt", mime: "text/plain", size: 0, sha256: "a".repeat(64), preview: "", storage: "browser", attachedTo: null, uploadedBy: local.members[0].id, uploadedAt: now() }];
     const r = await hosted.importWorkspace(jo, local, local.members[0].id);
     expect(r.workspaceId).not.toBe(local.tenant.workspaceId);
     const s = await hosted.session(jo);
     expect(s.identities[0]).toEqual(expect.objectContaining({ tenantName: "Trial Co", role: "admin" }));
     const d = await hosted.request(jo, { method: "GET", path: `/v1/workspaces/${r.workspaceId}/decisions` });
     expect((d.body as { decisions: unknown[] }).decisions.length).toBe(local.decisions.length);
+    const sources = await hosted.request(jo, { method: "GET", path: `/v1/workspaces/${r.workspaceId}/sources` });
+    expect((sources.body as { sources: unknown[] }).sources).toEqual([expect.objectContaining({ id: "local-source", hasSecret: false })]);
+    const docs = await hosted.request(jo, { method: "GET", path: `/v1/workspaces/${r.workspaceId}/documents` });
+    expect((docs.body as { documents: unknown[] }).documents).toEqual([expect.objectContaining({ id: "local-doc", name: "evidence.txt" })]);
   });
 
   it("refuses an upload whose chosen admin is not an admin in it", async () => {
@@ -109,6 +117,15 @@ describe("moving a browser trial into the cloud", () => {
 });
 
 describe("connected sources", () => {
+  it("does not report a silently truncated Stripe history as a successful sync", async () => {
+    const { workspaceId } = await hosted.createWorkspace(jo, { ...input, sampleData: false });
+    const src = (await hosted.request(jo, { method: "POST", path: `/v1/workspaces/${workspaceId}/sources`, body: { kind: "stripe", name: "Stripe" } })).body as { source: { id: string } };
+    await hosted.setSourceSecret(jo, workspaceId, src.source.id, "rk_live_audit_fixture");
+    stripeHasMore = true;
+    await expect(hosted.syncSource(jo, workspaceId, src.source.id)).rejects.toThrow("No invoices were imported");
+    const rows = (await hosted.request(jo, { method: "GET", path: `/v1/workspaces/${workspaceId}/source-rows` })).body as { total: number };
+    expect(rows.total).toBe(0);
+  });
   const sheetMapping = { externalId: "id", occurredAt: "date", amount: "amount", defaultCurrency: "GBP", extra: {} };
   it("syncs a CSV link through its mapping on the server", async () => {
     const { workspaceId } = await hosted.createWorkspace(jo, { ...input, sampleData: false });

@@ -1,15 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { DecisionDetail, DecisionSummary, Evaluation, Objective, TodayView } from "@archymedes/engine/api-types";
+import type { Understanding } from "@archymedes/engine/intake";
+import { Intake } from "../Intake";
+import type { BusinessProfile, Decision, DecisionDetail, DecisionSummary, Evaluation, Member, Objective } from "@archymedes/engine/api-types";
+import type { Diagnosis } from "@archymedes/engine/aftermath";
 import { minorDigits } from "@archymedes/engine/money";
 import { exampleAlternatives, templateFor } from "@archymedes/engine/templates";
-import type { AlternativeInput, AlternativeResult } from "@archymedes/engine/types";
+import type { AlternativeResult } from "@archymedes/engine/types";
 import { ago, date, money, pct, STATE_LABEL, stateTone, useAction, useEnt, useGet } from "@/lib/client";
 import type { Nav } from "../Shell";
 import { Button, Chip, Empty, ErrorLine, Facts, Field, Figure, PageHead, Section, Select, Sheet, Tabs } from "../ui";
 import { LifecycleRail, Meter, PredictedVsMeasured, RangeStrip, ScenarioChart, Tornado, WinBars } from "../viz";
 import { Attachments } from "./Data";
+import { decisionMemo, downloadText, slug } from "@/lib/memo";
+import { badProbability, blank, formCanEdit, fromDrafts, probSum, toDrafts } from "@/lib/decision-form";
+import type { Draft } from "@/lib/decision-form";
 
 const DECIDE = ["lead", "executive", "admin"];
 const GATE: Record<string, string> = { max_spend: "Over budget", max_loss_probability: "Too likely to lose money", max_downside_exposure: "Worst case too large", data_freshness: "Data out of date" };
@@ -20,6 +26,7 @@ export function DecisionsPage({ nav }: { nav: Nav }) {
   const { me, currency } = useEnt();
   const [filter, setFilter] = useState("open");
   const [creating, setCreating] = useState(false);
+  const [drafted, setDrafted] = useState<Understanding["draft"] | null>(null);
   const list = (data?.decisions ?? []).filter((d) => filter === "all" || !["Debriefed", "Cancelled", "Rejected"].includes(d.state));
   const groups = useMemo(() => {
     const g = new Map<string, DecisionSummary[]>();
@@ -44,6 +51,7 @@ export function DecisionsPage({ nav }: { nav: Nav }) {
           </>
         }
       />
+      <Intake nav={nav} canDraft={DECIDE.includes(me.role)} onDraft={setDrafted} />
       {!data ? (
         <div className="loading">Loading…</div>
       ) : groups.length === 0 ? (
@@ -74,6 +82,7 @@ export function DecisionsPage({ nav }: { nav: Nav }) {
         </div>
       )}
       {creating && <NewDecision onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); nav.openDecision(id); }} />}
+      {drafted && <NewDecision key={drafted.title} mode={{ kind: "intake", draft: drafted }} onClose={() => setDrafted(null)} onCreated={(id) => { setDrafted(null); nav.openDecision(id); }} />}
     </>
   );
 }
@@ -82,10 +91,12 @@ export function DecisionsPage({ nav }: { nav: Nav }) {
 
 export function DecisionSheet({ id, onClose, nav }: { id: string; onClose(): void; nav: Nav }) {
   const { data, error } = useGet<DecisionDetail>(`/decisions/${id}`);
+  const current = data?.decision.id === id ? data : null;
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()} title={data?.decision.title ?? "Decision"} description={data ? `${STATE_LABEL[data.decision.state]} · revision ${data.decision.revision} · ${data.objective.name}` : "Loading"} wide>
+    <Sheet open onOpenChange={(o) => !o && onClose()} title={current?.decision.title ?? "Decision"} description={current ? `${STATE_LABEL[current.decision.state]} · revision ${current.decision.revision} · ${current.objective.name}` : "Loading"} wide>
       <ErrorLine error={error?.message} />
-      {data && <DecisionBody detail={data} nav={nav} />}
+      {/* Keyed by id so moving to a linked decision never carries over a half-filled form or the previous decision's buttons. */}
+      {current && <DecisionBody key={id} detail={current} nav={nav} />}
     </Sheet>
   );
 }
@@ -111,11 +122,27 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
   const lo = Math.min(0, ...candidates.flatMap((a) => (a.range ? [a.range.minMinor] : [])));
   const hi = Math.max(0, ...candidates.flatMap((a) => (a.range ? [a.range.maxMinor] : [])));
   const outcome = detail.outcomes[0];
+  const diagnosis: Diagnosis | undefined = outcome ? detail.aftermath[outcome.id] : undefined;
   const rec = result?.alternatives.find((a) => a.id === result.recommendationId);
+  const [form, setForm] = useState<FormMode | null>(null);
+  const members = useGet<{ members: Member[] }>("/members");
+  const tr = detail.trackRecord;
+  const memo = () => {
+    const names = Object.fromEntries((members.data?.members ?? []).map((m) => [m.id, m.name]));
+    downloadText(`${slug(d.title)}-memo.md`, decisionMemo(detail, { names }));
+  };
 
   return (
     <div className="dec">
       <LifecycleRail state={d.state} history={d.history} />
+      {detail.parent && (
+        <p className="lineage">
+          <span className="muted">Follows up on</span>{" "}
+          <button type="button" className="link" onClick={() => nav.openDecision(detail.parent!.id)}>
+            {detail.parent.title}
+          </button>
+        </p>
+      )}
       {d.hypothesis && <p className="lede-l">{d.hypothesis}</p>}
 
       {result && result.status !== "failed" && (
@@ -138,6 +165,19 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
           ) : (
             <p>
               <b>No option can be recommended.</b> {result.status === "needs_evidence" ? "Some figures are missing." : "Every option fails a policy check."}
+            </p>
+          )}
+          {chosen && !chosen.isBaseline && detail.adjustedEvRevenueMinor !== null && (
+            <p className="verdict-track">
+              {tr.bias === "accurate" ? (
+                <>
+                  <span className="muted">Your track record backs this forecast.</span> {tr.summary}
+                </>
+              ) : (
+                <>
+                  <span className="muted">Adjusted for your track record:</span> <b>{money(detail.adjustedEvRevenueMinor, currency)}</b> expected extra revenue, against {money(chosen.evRevenueMinor, currency)} forecast. {tr.summary}
+                </>
+              )}
             </p>
           )}
         </div>
@@ -170,11 +210,19 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
           </>
         )}
         {d.state === "AwaitingApproval" && !detail.canApprove && <span className="muted">Waiting for an independent executive or finance approver.</span>}
+        {detail.canEdit && ["Draft", "NeedsEvidence", "Evaluated"].includes(d.state) && formCanEdit(d.alternatives) && (
+          <Button variant="ghost" onClick={() => setForm({ kind: "edit", decision: d })}>
+            Edit options
+          </Button>
+        )}
         {detail.work.length > 0 && (
           <Button variant="ghost" onClick={() => nav.go("compass")}>
             Open in Compass
           </Button>
         )}
+        <Button variant="ghost" onClick={memo}>
+          Download memo
+        </Button>
       </div>
 
       {confirm && ev && (
@@ -236,6 +284,28 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
         </form>
       )}
 
+      {detail.lessons.length > 0 && (
+        <Section title="What earlier decisions on this goal taught" aside={<span className="muted">{detail.lessons.length} reviewed</span>}>
+          <ul className="rows">
+            {detail.lessons.map((l) => (
+              <li key={`${l.decisionId}-${l.at}`}>
+                <button type="button" className="row" onClick={() => nav.openDecision(l.decisionId)}>
+                  <span className="row-main">
+                    <b>{l.title}</b>
+                    <span>{l.lesson}</span>
+                    <span className="muted">
+                      {l.headline}
+                      {l.next ? ` · next: ${NEXT_LABEL[l.next].toLowerCase()}` : ""}
+                    </span>
+                  </span>
+                  <Chip tone={l.status === "verified" ? "good" : "bad"}>{l.status === "verified" ? "Verified" : "Disputed"}</Chip>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       {result && result.status !== "failed" && (
         <>
           {result.alternatives.some((a) => a.pWin !== null) && (
@@ -244,6 +314,7 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
               <p className="note">Orion picks the option most likely to meet the goal: π* = argmax P(Win | π, E). Expected profit, risk and lasting advantage are shown alongside.</p>
             </Section>
           )}
+          {detail.orion && <OrionVerdictView v={detail.orion} />}
           <Section title="Options side by side" aside={result.closeCall ? <Chip tone="warn">Close call</Chip> : null}>
             <div className="table-wrap">
               <table className="table">
@@ -287,9 +358,15 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
         </>
       )}
 
-      <Section title="Aftermath">
+      <Section title="Aftermath" aside={outcome ? <Chip tone={outcome.status === "verified" ? "good" : outcome.status === "disputed" ? "bad" : "warn"}>{outcome.status === "pending_review" ? "Awaiting review" : outcome.status === "verified" ? "Verified" : "Disputed"}</Chip> : null}>
         {outcome ? (
           <>
+            {diagnosis && (
+              <div className={`diagnosis diagnosis-${diagnosis.tone}`}>
+                <p className="diagnosis-h">{diagnosis.headline}</p>
+                {diagnosis.detail && <p>{diagnosis.detail}</p>}
+              </div>
+            )}
             <PredictedVsMeasured
               currency={currency}
               rows={[
@@ -306,9 +383,45 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
                 ["What happened", `${money(outcome.measurement.incrementalTotalMinor, currency, { signed: true })} · ${outcome.goalMet ? "target met" : "target missed"}`],
                 ["How it was measured", outcome.measurement.confidenceLabel],
                 ["Lesson", outcome.reviewRationale ?? "Awaiting review"],
-                ["Next", outcome.next ?? "—"],
+                ["Next", outcome.next ? `${NEXT_LABEL[outcome.next]}${outcome.revisitOn ? ` · revisit ${date(outcome.revisitOn)}` : ""}` : "—"],
               ]}
             />
+            {detail.followUps.length > 0 ? (
+              <div className="followups">
+                <span className="muted">Follow-up decisions</span>
+                {detail.followUps.map((f) => (
+                  <button key={f.id} type="button" className="link" onClick={() => nav.openDecision(f.id)}>
+                    {f.title} <Chip tone={stateTone(f.state)}>{STATE_LABEL[f.state]}</Chip>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              outcome.status !== "pending_review" &&
+              outcome.next !== "stop" &&
+              canDecide && (
+                <div className="callout">
+                  <p>
+                    <b>{outcome.next === "expand" ? "Expand it." : "Try a revised version."}</b> Start a follow-up decision from these options, with the lesson attached, so the next forecast builds on this one.
+                  </p>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      formCanEdit(d.alternatives)
+                        ? setForm({ kind: "followUp", parent: d, lesson: outcome.reviewRationale, next: outcome.next })
+                        : void run(async () => {
+                            // Options the form cannot show are carried over exactly; Orion asks for anything out of date.
+                            const r = await call<{ decision: { id: string } }>("POST", "/decisions", { objectiveId: d.objectiveId, title: `${d.title}: follow-up`, hypothesis: d.hypothesis, horizonDays: d.horizonDays, cohortSize: d.cohortSize, alternatives: d.alternatives, followUpOf: d.id });
+                            nav.openDecision(r.decision.id);
+                          })
+                    }
+                  >
+                    Start follow-up decision
+                  </Button>
+                </div>
+              )
+            )}
           </>
         ) : (
           <p className="note">{["Executing", "DeliveryReview", "Measuring"].includes(d.state) ? "The forecast is locked in. Once delivery is verified, measure the result in Learning and compare it here." : "After approval and delivery, what actually happened is compared with this forecast."}</p>
@@ -328,9 +441,21 @@ function DecisionBody({ detail, nav }: { detail: DecisionDetail; nav: Nav }) {
         </Section>
       )}
       <Attachments kind="decision" id={d.id} />
+      {form && (
+        <NewDecision
+          mode={form}
+          onClose={() => setForm(null)}
+          onCreated={(id) => {
+            setForm(null);
+            if (id !== d.id) nav.openDecision(id);
+          }}
+        />
+      )}
     </div>
   );
 }
+
+const NEXT_LABEL: Record<string, string> = { expand: "Expand it", revise: "Revise it", stop: "Stop it" };
 
 function AltRow({ a, currency, lo, hi, limit, recommended }: { a: AlternativeResult; currency: string; lo: number; hi: number; limit: number; recommended: boolean }) {
   return (
@@ -354,60 +479,66 @@ function AltRow({ a, currency, lo, hi, limit, recommended }: { a: AlternativeRes
 
 // ---------------------------------------------------------------------------
 
-interface Draft {
-  name: string;
-  hypothesis: string;
-  cost: string;
-  p: [string, string, string];
-  inc: [string, string, string];
-  moat: string;
-}
+type FormMode = { kind: "new" } | { kind: "intake"; draft: Understanding["draft"] } | { kind: "followUp"; parent: Decision; lesson: string | null; next: string | null } | { kind: "edit"; decision: Decision };
 
-const blank = (): Draft => ({ name: "", hypothesis: "", cost: "", p: ["25", "50", "25"], inc: ["", "", ""], moat: "" });
-
-function NewDecision({ onClose, onCreated }: { onClose(): void; onCreated(id: string): void }) {
+function NewDecision({ onClose, onCreated, mode = { kind: "new" } }: { onClose(): void; onCreated(id: string): void; mode?: FormMode }) {
   const { call, currency } = useEnt();
   const objectives = useGet<{ objectives: Objective[] }>("/objectives");
-  const me = useGet<TodayView>("/today");
+  // Only the business model is needed here; /me has it without computing the whole Today view.
+  const me = useGet<{ profile: BusinessProfile }>("/me");
   const { busy, error, run } = useAction();
   const unit = 10 ** minorDigits(currency);
   const template = templateFor(me.data?.profile.businessModel ?? "subscription");
   const active = (objectives.data?.objectives ?? []).filter((o) => o.status === "active");
-  const [title, setTitle] = useState("");
-  const [objectiveId, setObjectiveId] = useState("");
-  const [cands, setCands] = useState<Draft[]>([blank()]);
+  const from = mode.kind === "followUp" ? mode.parent : mode.kind === "edit" ? mode.decision : null;
+  const seeded = useMemo(() => (from ? toDrafts(from.alternatives, unit) : null), [from, unit]);
+  const intake = mode.kind === "intake" ? mode.draft : null;
+  const [title, setTitle] = useState(mode.kind === "followUp" ? `${mode.parent.title}: ${mode.next === "expand" ? "expand" : "revised"}` : mode.kind === "edit" ? mode.decision.title : (intake?.title ?? ""));
+  const [hypothesis, setHypothesis] = useState(from?.hypothesis ?? intake?.hypothesis ?? "");
+  const [objectiveId, setObjectiveId] = useState(from?.objectiveId ?? intake?.objectiveId ?? "");
+  // From the intake: the options it read, with a cost only where one was said. Figures stay blank for the person to estimate.
+  const [cands, setCands] = useState<Draft[]>(seeded?.cands ?? (intake?.options.length ? intake.options.map((o) => ({ ...blank(), name: o.name, hypothesis: o.hypothesis, cost: o.costMajor == null ? "" : String(o.costMajor) })) : [blank()]));
   const upd = (i: number, patch: Partial<Draft>) => setCands(cands.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const useExamples = () => {
     const alts = exampleAlternatives(template, new Date().toISOString(), Math.log10(unit)).filter((a) => !a.isBaseline).slice(0, 2);
     setTitle(`${template.objectiveName}: which option?`);
     setCands(alts.map((a) => ({ name: a.name, hypothesis: a.hypothesis ?? "", cost: String((a.scenarios[0].actionCostMinor ?? 0) / unit), p: a.scenarios.map((s) => String(Math.round((s.probability ?? 0) * 100))) as Draft["p"], inc: a.scenarios.map((s) => String((s.revenueMinor ?? 0) / unit)) as Draft["inc"], moat: a.moat?.mechanism ?? "" })));
   };
+  const badProb = badProbability(cands);
   const submit = async () => {
     const asOf = new Date().toISOString();
-    const base = exampleAlternatives(template, asOf, Math.log10(unit), [])[0];
-    const labels = ["Downside", "Base", "Upside"];
-    const alternatives: AlternativeInput[] = [
-      base,
-      ...cands.map((c, i) => ({
-        id: `alt-${i + 1}`,
-        name: c.name || `Option ${i + 1}`,
-        isBaseline: false,
-        hypothesis: c.hypothesis,
-        spendMinor: Math.round(Number(c.cost || 0) * unit),
-        timeToEffectDays: 21,
-        assumptions: [{ key: "estimate", label: "Outcomes and chances", value: `${c.inc.join(" / ")} at ${c.p.join(" / ")}%`, provenance: { source: "decision author", asOf, origin: "estimated" as const } }],
-        ...(c.moat.trim() ? { moat: { mechanism: c.moat.trim(), pCreatedRetained: 0.5, conditionalValueMinor: 0, horizonMonths: 12 } } : {}),
-        scenarios: base.scenarios.map((s, k) => ({ key: s.key, label: labels[k], probability: c.p[k] === "" ? null : Number(c.p[k]) / 100, revenueMinor: c.inc[k] === "" ? null : Math.round(Number(c.inc[k]) * unit), actionCostMinor: c.cost === "" ? null : Math.round(Number(c.cost) * unit) })),
-      })),
-    ];
+    const base = seeded?.base ?? exampleAlternatives(template, asOf, Math.log10(unit), [])[0];
+    const alternatives = fromDrafts(cands, base, unit, asOf, mode.kind === "followUp" ? "revised after the last cycle" : "decision author");
     await run(async () => {
-      const r = await call<{ decision: { id: string } }>("POST", "/decisions", { objectiveId, title, hypothesis: cands[0]?.hypothesis ?? "", horizonDays: 90, cohortSize: 100, alternatives });
-      await call("POST", `/decisions/${r.decision.id}/evaluations`, {});
-      onCreated(r.decision.id);
+      let id: string;
+      if (mode.kind === "edit") {
+        await call("PATCH", `/decisions/${mode.decision.id}`, { title, hypothesis, alternatives }, { ifRevision: mode.decision.revision });
+        id = mode.decision.id;
+      } else {
+        const r = await call<{ decision: { id: string } }>("POST", "/decisions", {
+          objectiveId,
+          title,
+          hypothesis: hypothesis || cands[0]?.hypothesis || "",
+          horizonDays: from?.horizonDays ?? intake?.horizonDays ?? 90,
+          cohortSize: from?.cohortSize ?? 100,
+          alternatives,
+          ...(mode.kind === "followUp" ? { followUpOf: mode.parent.id } : {}),
+        });
+        id = r.decision.id;
+      }
+      await call("POST", `/decisions/${id}/evaluations`, {});
+      onCreated(id);
     });
   };
+  const sheetTitle = mode.kind === "edit" ? "Edit options" : mode.kind === "followUp" ? "Follow-up decision" : "New decision";
+  const sheetDesc =
+    mode.kind === "edit"
+      ? "Changing the options creates a new revision. Earlier approvals no longer apply, and Orion recalculates."
+      : mode.kind === "followUp"
+        ? "Starts from the last cycle's options. Adjust the figures to reflect what you learned; doing nothing is always included."
+        : "List what you could do. Doing nothing is always included. Leave a figure blank if unknown — Orion will ask for it.";
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()} title="New decision" description="List what you could do. Doing nothing is always included. Leave a figure blank if unknown — Orion will ask for it." wide>
+    <Sheet open onOpenChange={(o) => !o && onClose()} title={sheetTitle} description={sheetDesc} wide>
       <form
         className="form"
         onSubmit={(e) => {
@@ -415,17 +546,38 @@ function NewDecision({ onClose, onCreated }: { onClose(): void; onCreated(id: st
           void submit();
         }}
       >
-        <div className="actions">
-          <Button variant="ghost" size="sm" onClick={useExamples}>
-            Fill with {template.label.toLowerCase()} examples
-          </Button>
-        </div>
+        {mode.kind === "intake" && (
+          <div className="callout callout-quiet">
+            <p>Drafted from what you described. Add the figures you know; leave the rest blank and Orion will ask.</p>
+          </div>
+        )}
+        {mode.kind === "new" && (
+          <div className="actions">
+            <Button variant="ghost" size="sm" onClick={useExamples}>
+              Fill with {template.label.toLowerCase()} examples
+            </Button>
+          </div>
+        )}
+        {mode.kind === "followUp" && mode.lesson && (
+          <div className="callout callout-quiet">
+            <p>
+              <b>Last cycle&apos;s lesson:</b> {mode.lesson}
+            </p>
+          </div>
+        )}
         <Field label="Decision" htmlFor="nd-title">
           <input id="nd-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What are you deciding?" />
         </Field>
-        <Field label="Goal it serves" hint={active.length ? undefined : "Finish a goal's setup first (Goals)."}>
-          <Select label="Goal it serves" value={objectiveId} onValueChange={setObjectiveId} options={active.map((o) => ({ value: o.id, label: o.name }))} />
-        </Field>
+        {mode.kind !== "new" && (
+          <Field label="Why" htmlFor="nd-hyp" hint="What you expect to happen, and why.">
+            <textarea id="nd-hyp" className="input" rows={2} value={hypothesis} onChange={(e) => setHypothesis(e.target.value)} />
+          </Field>
+        )}
+        {mode.kind !== "edit" && (
+          <Field label="Goal it serves" hint={active.length ? undefined : "Finish a goal's setup first (Goals)."}>
+            <Select label="Goal it serves" value={objectiveId} onValueChange={setObjectiveId} options={active.map((o) => ({ value: o.id, label: o.name }))} />
+          </Field>
+        )}
         {cands.map((c, i) => (
           <fieldset key={i} className="option">
             <legend>Option {i + 1}</legend>
@@ -459,19 +611,75 @@ function NewDecision({ onClose, onCreated }: { onClose(): void; onCreated(id: st
                 ))}
               </tbody>
             </table>
+            {badProb === i && <p className="field-error">The three chances add up to {Math.round(probSum(c))}%, not 100%.</p>}
             <Field label="What it leaves behind (optional)" htmlFor={`nd-m${i}`} hint="Something hard to copy: customer trust, an integration, better data.">
               <input id={`nd-m${i}`} className="input" value={c.moat} onChange={(e) => upd(i, { moat: e.target.value })} />
             </Field>
           </fieldset>
         ))}
         <div className="actions">
-          {cands.length < 4 && <Button onClick={() => setCands([...cands, blank()])}>Add option</Button>}
-          <Button type="submit" variant="primary" disabled={busy || !title.trim() || !objectiveId}>
-            Compare in Orion
+          {cands.length < 7 && <Button onClick={() => setCands([...cands, blank()])}>Add option</Button>}
+          {cands.length > 1 && <Button variant="ghost" onClick={() => setCands(cands.slice(0, -1))}>Remove last option</Button>}
+          <Button type="submit" variant="primary" disabled={busy || !title.trim() || !objectiveId || badProb >= 0}>
+            {mode.kind === "edit" ? "Save and recalculate" : "Compare in Orion"}
           </Button>
         </div>
         <ErrorLine error={error} />
       </form>
     </Sheet>
+  );
+}
+
+const ROBUST: Record<string, { label: string; tone: "good" | "warn" | "bad" | "neutral" }> = {
+  robust: { label: "Robust lead", tone: "good" },
+  moderate: { label: "Moderate lead", tone: "warn" },
+  fragile: { label: "Fragile lead", tone: "bad" },
+  tossup: { label: "Toss-up", tone: "bad" },
+};
+
+/** Orion's own engine on this decision: who leads, how firmly, how sure, and whether to decide now. */
+function OrionVerdictView({ v }: { v: NonNullable<DecisionDetail["orion"]> }) {
+  const max = Math.max(1, ...v.options.map((o) => Math.abs(o.high)), ...v.options.map((o) => Math.abs(o.low)));
+  const pos = (x: number) => `${50 + (x / max) * 50}%`;
+  const r = ROBUST[v.robustness.level] ?? { label: v.robustness.level, tone: "neutral" as const };
+  return (
+    <Section title="Orion's verdict" aside={<span className="verdict-chips"><Chip tone={r.tone}>{r.label}</Chip><Chip tone={v.stop.stop ? "good" : "warn"}>{v.stop.stop ? "Decide now" : "Learn one more thing"}</Chip></span>}>
+      <ul className="jev" aria-label="Orion's score for each option">
+        {v.options.map((o) => (
+          <li key={o.id} className={o.id === v.leaderId ? "is-lead" : ""}>
+            <span className="jev-name">{o.name}</span>
+            <span className="jev-track" aria-hidden>
+              <span className="jev-zero" />
+              <span className="jev-band" style={{ left: pos(Math.min(o.low, o.high)), width: `${(Math.abs(o.high - o.low) / max) * 50}%` }} />
+              <span className="jev-dot" style={{ left: pos(o.jev) }} />
+            </span>
+            <span className="jev-v">{o.jev.toFixed(1)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="note">
+        <b>{v.stop.reason}</b> {v.robustness.summary}
+      </p>
+      {v.robustness.whatWouldChange.length > 0 && (
+        <ul className="bullets">
+          {v.robustness.whatWouldChange.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+      <details className="tech">
+        <summary>How Orion scored this · confidence {Math.round(v.confidence.score * 100)}%</summary>
+        <p>
+          Orion&apos;s engine scores each option as a joint expected value over its scenarios on a −10 to +10 scale, weighting {v.factors.map((f) => `${f.label.toLowerCase()} ${Math.round(f.weight * 100)}%`).join(", ")}. Bars show the uncertainty band; the dot is the expected value. Robustness asks what would have to change for another option to lead; the stopping rule weighs the gap, the stakes and how reversible the leader is.
+        </p>
+        {v.confidence.reasons.length > 0 && (
+          <ul className="bullets">
+            {v.confidence.reasons.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        )}
+      </details>
+    </Section>
   );
 }

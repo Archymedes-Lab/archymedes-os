@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Logo } from "@/components/Logo";
 import { HOSTED } from "@/lib/backend";
 
 export default function JoinPage() {
@@ -21,6 +22,11 @@ export default function JoinPage() {
   }, []);
   return (
     <main className="ob" id="main">
+      <header className="ob-head">
+        <a href="/" className="top-brand" aria-label="Archymedes home">
+          <Logo />
+        </a>
+      </header>
       <div className="ob-main">
         <h1>Join a workspace</h1>
         <p className="ob-lede" role="status">
