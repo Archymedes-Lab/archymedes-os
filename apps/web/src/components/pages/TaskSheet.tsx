@@ -12,12 +12,13 @@ import type { Nav } from "../Shell";
 import { Button, Chip, ErrorLine, Facts, Field, Section, Select, Sheet } from "../ui";
 import { isOpen, STATUS_LABEL, statusTone } from "./Compass";
 import { Attachments } from "./Data";
+import { scheduleLabel, ScheduleEditor, TaskTimer } from "../TaskTimer";
 
 export function TaskSheet({ id, onClose, nav }: { id: string; onClose(): void; nav: Nav }) {
   const { data } = useGet<{ tasks: TaskView[] }>("/tasks");
   const t = data?.tasks.find((x) => x.id === id);
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()} title={t ? `${t.key} · ${t.title}` : "Task"} description={t ? `${STATUS_LABEL[t.status]} · ${t.ownerName ?? "Unassigned"}${t.dueAt ? ` · due ${date(t.dueAt)}` : ""}` : "Loading"}>
+    <Sheet open onOpenChange={(o) => !o && onClose()} title={t ? `${t.key} · ${t.title}` : "Task"} description={t ? `${STATUS_LABEL[t.status]} · ${t.ownerName ?? "Unassigned"}${t.scheduledAt ? ` · ${scheduleLabel(t)}` : ""}${t.dueAt ? ` · due ${date(t.dueAt)}` : ""}` : "Loading"}>
       {t && <TaskBody t={t} nav={nav} />}
     </Sheet>
   );
@@ -85,6 +86,9 @@ function TaskBody({ t, nav }: { t: TaskView; nav: Nav }) {
           </div>
         </Section>
       )}
+
+      {(isOpen(t) || t.scheduledAt) && <ScheduleEditor key={`${t.id}:${t.scheduledAt?.at ?? ""}:${t.scheduledAt?.tz ?? ""}`} t={t} canEdit={canEdit && isOpen(t)} />}
+      {(isOpen(t) || (t.timeLog?.length ?? 0) > 0) && <TaskTimer key={`${t.id}:${t.estimateMinutes ?? ""}`} t={t} canEdit={canEdit} />}
 
       <TaskContext t={t} canAdd={me.role !== "auditor"} />
 

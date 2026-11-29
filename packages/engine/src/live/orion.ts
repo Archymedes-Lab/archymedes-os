@@ -65,11 +65,21 @@ export class OrionError extends Error {
 
 export const ORION_LIVE = "https://oriondelphi.xyz/api/orion";
 
+/** The languages Orion answers in (its src/i18n Locale). Others are sent as English rather than guessed. */
+export const ORION_LANGS = ["en", "ko", "ja", "zh", "de", "fr", "es"] as const;
+export type OrionLang = (typeof ORION_LANGS)[number];
+/** The X-Orion-Lang for an OS locale code ("fr", "pt-BR", "ms"): Orion's own code when it speaks it, else "en". */
+export function orionLang(locale: string | null | undefined): OrionLang {
+  const base = (locale ?? "").trim().toLowerCase().split(/[-_]/)[0];
+  return (ORION_LANGS as readonly string[]).includes(base) ? (base as OrionLang) : "en";
+}
+
 export interface OrionLiveOptions {
   base?: string;
   fetch?: Fetch;
   /** An Orion account for unmetered use. Without one, calls run as a guest. */
   account?: { email: string; password: string };
+  /** The person's OS locale; sent as X-Orion-Lang only when Orion supports it, otherwise English. */
   lang?: string;
   timeoutMs?: number;
   /** Retries on 429/503, honouring Retry-After (capped). */
@@ -120,7 +130,7 @@ export class OrionLive {
     if (!a) throw new OrionError("signed_out", 401, "No Orion account configured: calls run as a guest.");
     const r = await this.doFetch(`${this.base}/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Orion-Lang": this.opts.lang ?? "en" },
+      headers: { "Content-Type": "application/json", "X-Orion-Lang": orionLang(this.opts.lang) },
       body: JSON.stringify({ email: a.email, password: a.password }),
       signal: AbortSignal.timeout(20_000),
     });
@@ -158,7 +168,7 @@ export class OrionLive {
 
   private async post<T>(path: string, body: unknown, attempt = 0, relogged = false): Promise<T> {
     if (!this.cookie && this.opts.account && !relogged) await this.login();
-    const headers: Record<string, string> = { "Content-Type": "application/json", "X-Orion-Lang": this.opts.lang ?? "en" };
+    const headers: Record<string, string> = { "Content-Type": "application/json", "X-Orion-Lang": orionLang(this.opts.lang) };
     if (this.cookie) headers.Cookie = this.cookie;
     let r: Response;
     try {

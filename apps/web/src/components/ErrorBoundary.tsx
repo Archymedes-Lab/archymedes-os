@@ -4,6 +4,7 @@ import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { backupFromStorage, browserBackend } from "@/lib/backend";
 import { downloadText } from "@/lib/memo";
+import { tr } from "@/lib/i18n";
 
 /**
  * If a screen fails to render, keep the company's data reachable: offer a reload
@@ -44,19 +45,19 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     if (!this.state.error) return this.props.children;
     return (
       <main className="crash" role="alert">
-        <h1>Something went wrong.</h1>
-        <p>Your workspace is still saved in this browser. Reload to try again. If it keeps happening, download a backup first so nothing is lost.</p>
+        <h1>{tr("crash.title")}</h1>
+        <p>{tr("crash.body")}</p>
         <p className="muted mono">{this.state.error.message}</p>
         <div className="actions">
           <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
-            Reload
+            {tr("crash.reload")}
           </button>
           <button type="button" className="btn btn-secondary" onClick={() => void this.backup()}>
-            Download backup
+            {tr("crash.backup")}
           </button>
           <label className="btn btn-secondary">
-            Restore backup
-            <input className="sr-only" type="file" accept="application/json,.json" aria-label="Recovery backup file" onChange={(event) => {
+            {tr("crash.restore")}
+            <input className="sr-only" type="file" accept="application/json,.json" aria-label={tr("crash.file")} onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
               if (file) void this.restore(file);

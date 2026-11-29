@@ -6,7 +6,9 @@ import type { AgentMessage } from "@archymedes/engine/agent/protocol";
 import { importVaultRevenue, type AgentPort, type Page } from "@archymedes/engine/agent/tools";
 import { useEnt, useGet } from "@/lib/client";
 import { usePref } from "@/lib/prefs";
-import { useSpeech } from "@/lib/speech";
+import { tr, useT, type Locale } from "@/lib/i18n";
+import { speakText, useSpeech } from "@/lib/speech";
+import { LanguagePicker } from "./LanguagePicker";
 import { MicIcon } from "./CommandBar";
 import { Button, ErrorLine, Sheet } from "./ui";
 
@@ -26,12 +28,14 @@ type Line =
 
 type NewLine = Line extends infer L ? (L extends Line ? Omit<L, "id"> : never) : never;
 
+/** The daily review's kickoff. Sent in the person's language (agent.movePrompt); this English text is its id. */
 export const MOVE_FORWARD = "Move things forward: look at where we stand, act on the most important next steps, and tell me what changed.";
 
-async function step(messages: AgentMessage[]): Promise<ModelReply> {
-  const r = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json", "X-Archymedes": "1" }, body: JSON.stringify({ messages }) });
+/** One model step. `lang` is one of the fixed codes: the server turns it into its own sentence, never ours. */
+async function step(messages: AgentMessage[], lang: Locale): Promise<ModelReply> {
+  const r = await fetch("/api/agent", { method: "POST", headers: { "Content-Type": "application/json", "X-Archymedes": "1" }, body: JSON.stringify({ messages, lang }) });
   const j = (await r.json().catch(() => null)) as (ModelReply & { error?: { message: string } }) | null;
-  if (!r.ok || !j || j.error) throw new Error(j?.error?.message ?? `The agent answered ${r.status}.`);
+  if (!r.ok || !j || j.error) throw new Error(j?.error?.message ?? tr("agent.answered", { status: r.status }));
   return j;
 }
 
@@ -112,6 +116,8 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
   onKickoffDone?(): void;
 }) {
   const { call } = useEnt();
+  const { t, locale } = useT();
+  const [noVoice, setNoVoice] = useState(false);
   // The workspace's AI data policy decides: "none" means nothing leaves the workspace, so the agent stays off.
   const policy = useGet<{ policy?: string }>(open ? "/ai" : null).data?.policy;
   const blocked = policy === "none";
@@ -134,21 +140,19 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
   const say = useCallback(
     (text: string) => {
       if (!speak || typeof window === "undefined" || !("speechSynthesis" in window)) return;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = navigator.language || "en-US";
-      window.speechSynthesis.speak(u);
+      // No voice for this language on the device: say so once instead of reading it in the wrong voice.
+      setNoVoice(!speakText(text, locale));
     },
-    [speak],
+    [speak, locale],
   );
 
   const send = useCallback(
     async (text: string) => {
-      const t = text.trim();
-      if (!t || busy || blocked) return;
+      const said = (text === MOVE_FORWARD ? t("agent.movePrompt") : text).trim();
+      if (!said || busy || blocked) return;
       setBusy(true);
       setError(null);
-      add({ kind: "you", text: t });
+      add({ kind: "you", text: said });
       const port: AgentPort = {
         call: (method, path, body) => call(method, path, body),
         nav: { go: nav.go, openTask: nav.openTask, openDecision: nav.openDecision, think: (q) => (setIntake(q), nav.go("decisions")) },
@@ -161,11 +165,11 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
           say(e.text);
         } else if (e.kind === "tool") add({ kind: "act", text: e.summary, ok: e.ok });
         else if (e.kind === "stopped")
-          add({ kind: "note", text: e.reason === "error" ? `Stopped: ${e.detail ?? "the agent could not be reached"}` : e.reason === "steps" ? "Paused after many steps. Say “continue” to keep going." : e.reason === "refusal" ? "The model declined that request." : "The reply was cut short." });
+          add({ kind: "note", text: e.reason === "error" ? t("agent.stopped", { detail: e.detail ?? t("agent.unreachable") }) : e.reason === "steps" ? t("agent.stoppedSteps") : e.reason === "refusal" ? t("agent.refused") : t("agent.cutShort") });
       };
       try {
-        history.current = await converse(history.current, t, {
-          send: step,
+        history.current = await converse(history.current, said, {
+          send: (messages) => step(messages, locale),
           port,
           onEvent,
           confirm: ({ preview }) =>
@@ -184,7 +188,7 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
         setBusy(false);
       }
     },
-    [busy, blocked, call, nav, say, setIntake, vault?.linked],
+    [busy, blocked, call, nav, say, setIntake, vault?.linked, t, locale],
   );
 
   // Kick off (daily review or a button) once the panel is open.
@@ -199,7 +203,7 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
 
   const speech = useSpeech((text) => {
     if (text) void send(text);
-  });
+  }, locale);
 
   const reset = () => {
     if (busy) return;
@@ -209,26 +213,26 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Archymedes" description="Say what you want done. I act in the OS for you; you confirm anything consequential.">
+    <Sheet open={open} onOpenChange={onOpenChange} title="Archymedes" description={t("agent.description")}>
       <div className="agent">
-        {blocked && <p className="agent-note" role="status">This workspace's AI data policy is “Nothing leaves the workspace”, so the agent is off. Change it in Settings → AI to use it.</p>}
+        {blocked && <p className="agent-note" role="status">{t("agent.policyOff")}</p>}
         <p className="agent-vault" role="status">
           {vault?.linked ? (
-            <>Live vault connected: {(vault.sources ?? []).map((x) => x.source).join(", ") || "no sources yet"}. Revenue, meetings and team decisions fuel goals and decisions.</>
+            <>{t("agent.vaultLinked", { sources: (vault.sources ?? []).map((x) => x.source).join(", ") || t("agent.noSources") })}</>
           ) : vault?.reason === "signed_out" ? (
             <>
-              Working on this browser's workspace. <a href={vault.signIn ?? "/auth/login?return=/app/"}>Sign in</a> to connect your live vault (Stripe, meetings, team decisions).
+              {t("agent.signedOut")} <a href={vault.signIn ?? "/auth/login?return=/app/"}>{t("agent.signIn")}</a> {t("agent.signInWhy")}
             </>
           ) : vault?.reason === "no_vault" ? (
-            <>Signed in, but no vault is linked to this account yet.</>
+            <>{t("agent.noVault")}</>
           ) : null}
         </p>
-        <div className="agent-log" role="log" aria-live="polite" aria-label="Conversation">
+        <div className="agent-log" role="log" aria-live="polite" aria-label={t("agent.conversation")}>
           {!lines.length && (
             <div className="agent-empty">
-              <p>Try: “What should I focus on today?”, “Add a task to call Acme Friday for Jordan”, “Mark the pricing page done, it is live”, or “Should we raise prices or add an annual plan?”</p>
+              <p>{t("agent.try")}</p>
               <Button variant="primary" onClick={() => void send(MOVE_FORWARD)} disabled={busy}>
-                Move things forward
+                {t("agent.moveForward")}
               </Button>
             </div>
           )}
@@ -242,29 +246,30 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
                 <span aria-hidden="true">{l.ok ? "✓" : "×"}</span> {l.text}
               </p>
             ) : l.kind === "confirm" ? (
-              <div key={l.id} className="agent-confirm" role="group" aria-label="Confirm a step">
+              <div key={l.id} className="agent-confirm" role="group" aria-label={t("agent.confirmStep")}>
                 <p>{l.text}</p>
                 {l.state === "asking" ? (
                   <div className="agent-confirm-actions">
                     <Button variant="primary" size="sm" onClick={() => pending.current?.(true)}>
-                      Do it
+                      {t("agent.doIt")}
                     </Button>
                     <Button size="sm" onClick={() => pending.current?.(false)}>
-                      Skip
+                      {t("agent.skip")}
                     </Button>
                   </div>
                 ) : (
-                  <p className="agent-confirmed">{l.state === "yes" ? "Confirmed" : "Skipped"}</p>
+                  <p className="agent-confirmed">{l.state === "yes" ? t("agent.confirmed") : t("agent.skipped")}</p>
                 )}
               </div>
             ) : (
               <p key={l.id} className="agent-note">{l.text}</p>
             ),
           )}
-          {busy && !asking && <p className="agent-note" aria-live="polite">Working…</p>}
+          {busy && !asking && <p className="agent-note" aria-live="polite">{t("agent.working")}</p>}
           <div ref={endRef} />
         </div>
         <ErrorLine error={error ?? speech.error} />
+        {speak && noVoice && <p className="agent-note" role="status">{t("agent.noVoice")}</p>}
         <form
           className="agent-input"
           onSubmit={(e) => {
@@ -275,27 +280,31 @@ export function AgentPanel({ open, onOpenChange, nav, kickoff, onKickoffDone, va
           }}
         >
           <label htmlFor="agent-text" className="sr-only">
-            Message Archymedes
+            {t("agent.messageLabel")}
           </label>
-          <input id="agent-text" value={speech.listening ? speech.interim : draft} onChange={(e) => setDraft(e.target.value)} placeholder={speech.listening ? "Listening…" : "Tell Archymedes what to do"} disabled={busy || blocked} autoComplete="off" />
+          <input id="agent-text" value={speech.listening ? speech.interim : draft} onChange={(e) => setDraft(e.target.value)} placeholder={speech.listening ? t("agent.listening") : t("agent.placeholder")} disabled={busy || blocked} autoComplete="off" />
           {speech.supported && (
-            <button type="button" className={`icon-btn ${speech.listening ? "is-on" : ""}`} onClick={() => (speech.listening ? speech.stop() : speech.start())} aria-label={speech.listening ? "Stop listening" : "Speak to Archymedes"} aria-pressed={speech.listening} disabled={busy}>
+            <button type="button" className={`icon-btn ${speech.listening ? "is-on" : ""}`} onClick={() => (speech.listening ? speech.stop() : speech.start())} aria-label={speech.listening ? t("agent.stopListening") : t("agent.speak")} aria-pressed={speech.listening} disabled={busy}>
               <MicIcon />
             </button>
           )}
           <Button type="submit" variant="primary" disabled={busy || !draft.trim()}>
-            Send
+            {t("agent.send")}
           </Button>
         </form>
         <div className="agent-foot">
           <label>
-            <input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} /> Read replies aloud
+            <input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} /> {t("agent.readAloud")}
+          </label>
+          <label className="agent-lang">
+            <span>{t("agent.language")}</span>
+            <LanguagePicker id="agent-lang" />
           </label>
           <Button variant="ghost" size="sm" onClick={() => void send(MOVE_FORWARD)} disabled={busy}>
-            Move things forward
+            {t("agent.moveForward")}
           </Button>
           <Button variant="ghost" size="sm" onClick={reset} disabled={busy || !lines.length}>
-            New conversation
+            {t("agent.newConversation")}
           </Button>
         </div>
       </div>

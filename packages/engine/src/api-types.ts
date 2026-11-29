@@ -316,6 +316,18 @@ export interface Task {
   origin?: string;
   /** Context notes, sealed: only who added each and when is readable without the workspace key. */
   notes?: { id: string; at: Iso; by: string; sealed: Sealed }[];
+  /**
+   * When it happens, as a time of day: the local date-time the person chose and their IANA zone,
+   * e.g. {at: "2026-12-02T14:30", tz: "Asia/Singapore"} (see schedule.ts). Absent on older workspaces.
+   */
+  scheduledAt?: { at: string; tz: string } | null;
+  /** Minutes before scheduledAt to remind (default 30). */
+  remindBefore?: number;
+  /** The person's estimate of the work, in minutes; set or changed only before the timer first starts. */
+  estimateMinutes?: number | null;
+  estimateSetAt?: Iso | null;
+  /** Timer entries (see timer.ts): elapsed time and whether it runs are derived from this log. */
+  timeLog?: { at: Iso; action: "start" | "pause" | "stop"; by: string }[];
   revision: number;
 }
 
@@ -568,6 +580,8 @@ export interface Defensibility {
   decisionDataPairs: number;
   cycles: { cycle: number; at: Iso; title: string; assetsLeft: string[]; cumulativeAssets: number; cumulativeValueMinor: number }[];
   taskCalibration: { n: number; meanAbsError: number | null; bias: number | null };
+  /** Actual ÷ estimated time on finished, timed tasks (see timer.ts effortCalibration). */
+  effortCalibration?: { n: number; ratio: number | null; factor: number };
 }
 
 export interface RecommendationView extends Recommendation {

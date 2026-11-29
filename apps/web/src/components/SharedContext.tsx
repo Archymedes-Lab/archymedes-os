@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import type { SharedContextView } from "@archymedes/engine/api-types";
 import { ago, date, useAction, useEnt, useGet } from "@/lib/client";
@@ -14,7 +15,7 @@ export function SharedContextSettings() {
   const [key, setKey] = useState("");
   if (!data) return null;
   return (
-    <Section title="Shared context" aside={<span className="muted">ctx engine</span>}>
+    <Section title={tr("settings.shared")} aside={<span className="muted">ctx engine</span>}>
       <p className="note">The goal, priorities, approved decisions and owners every Archymedes tool shares. Archymedes OS reads them with a read-only key, shows them on Today and recommends work for priorities nobody is on.</p>
       {data.connected ? (
         <>

@@ -24,11 +24,11 @@ export function minorDigits(currency: string): number {
   return d;
 }
 
-function moneyFormat(currency: string, compact: boolean, maxDigits: number): Intl.NumberFormat {
-  const key = `${currency}|${compact ? 1 : 0}|${maxDigits}`;
+function moneyFormat(currency: string, compact: boolean, maxDigits: number, locale = "en-US"): Intl.NumberFormat {
+  const key = `${locale}|${currency}|${compact ? 1 : 0}|${maxDigits}`;
   let f = formatCache.get(key);
   if (!f) {
-    f = new Intl.NumberFormat("en-US", { style: "currency", currency, notation: compact ? "compact" : "standard", maximumFractionDigits: maxDigits, minimumFractionDigits: 0 });
+    f = new Intl.NumberFormat(locale, { style: "currency", currency, notation: compact ? "compact" : "standard", maximumFractionDigits: maxDigits, minimumFractionDigits: 0 });
     formatCache.set(key, f);
   }
   return f;
@@ -55,13 +55,16 @@ export function addMoney(a: Money, b: Money): Money {
   return { currency: a.currency, minor: a.minor + b.minor };
 }
 
-/** "$12,500", "−$1,800" (true minus sign), compact "$1.2M" when asked. */
-export function formatMoney(minor: number, currency: string, opts: { compact?: boolean; signed?: boolean } = {}): string {
+/**
+ * "$12,500", "−$1,800" (true minus sign), compact "$1.2M" when asked. `locale` (a BCP 47 tag such as "fr-FR")
+ * formats for the reader: "12 500 $US"; without it the output is the en-US form, as before.
+ */
+export function formatMoney(minor: number, currency: string, opts: { compact?: boolean; signed?: boolean; locale?: string } = {}): string {
   const digits = minorDigits(currency);
   const major = Math.abs(minor) / 10 ** digits;
   // Cents only where they matter: small amounts that are not whole.
   const whole = Number.isInteger(major) || major >= 100;
-  const body = moneyFormat(currency, !!opts.compact, opts.compact ? 1 : whole ? 0 : digits).format(major);
+  const body = moneyFormat(currency, !!opts.compact, opts.compact ? 1 : whole ? 0 : digits, opts.locale).format(major);
   if (minor < 0) return `−${body}`;
   if (opts.signed && minor > 0) return `+${body}`;
   return body;

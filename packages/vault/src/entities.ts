@@ -1,7 +1,7 @@
 import type { RecordBody } from "./events";
 
 /**
- * Coherence (architecture §4): the same person, company or customer seen in Stripe, Calendar and Drive resolves to
+ * Coherence (architecture §4): the same person, company or customer seen in Stripe, Calendar, Drive and Slack resolves to
  * one entity. The rules are deterministic code; nothing here guesses. Keys are blinded (HMAC with the vault's own
  * key) before they are stored, so the index never holds an email address in the clear.
  */
@@ -75,6 +75,12 @@ export function entityKeys(r: RecordBody): EntityKey[] {
       if (m) out.push(...person(m, "edited"));
       break;
     }
+    case "message": {
+      // The author of a Slack message: the same person as in a Stripe charge or a meeting, by email.
+      const e = normEmail(d.userEmail);
+      if (e) out.push(...person(e, "wrote", typeof d.userName === "string" ? d.userName : null));
+      break;
+    }
     default:
       break;
   }
@@ -96,6 +102,7 @@ export function searchText(r: RecordBody): string {
   const parts: string[] = [r.title ?? ""];
   for (const k of ["text", "summary", "description", "name", "currency", "status", "mimeType"]) if (typeof d[k] === "string") parts.push(d[k] as string);
   if (r.kind === "payment" && typeof d.customer === "string") parts.push(d.customer);
+  if (r.kind === "message") for (const k of ["channelName", "userName"]) if (typeof d[k] === "string") parts.push(d[k] as string);
   for (const a of Array.isArray(d.attendees) ? d.attendees : []) if (typeof a === "string") parts.push(a);
   return parts.join("\n").slice(0, 50_000);
 }

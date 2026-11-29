@@ -2,8 +2,9 @@
 
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
-import type { ProgressView } from "@archymedes/engine/progress";
+import { levelTitle, type ProgressView } from "@archymedes/engine/progress";
 import { ago, useGet } from "@/lib/client";
+import { useT } from "@/lib/i18n";
 import { Sheet } from "./ui";
 
 /** Header HUD: level, XP towards the next level, and the daily streak. */
@@ -46,7 +47,7 @@ export function XpToasts() {
     if (!before || data.me.xp <= before.xp) return;
     const gained = data.me.xp - before.xp;
     const add: { id: number; text: string; big: boolean }[] = [{ id: ++seq.current, text: `+${gained} XP · ${data.recent[0]?.label ?? "Progress"}`, big: false }];
-    if (data.me.level > before.level) add.push({ id: ++seq.current, text: `Level ${data.me.level}`, big: true });
+    if (data.me.level > before.level) add.push({ id: ++seq.current, text: `Level ${data.me.level} · ${levelTitle(data.me.level)}`, big: true });
     const ids = add.map((t) => t.id);
     // A toast is an event from outside React (the API), so state is set from this callback.
     queueMicrotask(() => setToasts((t) => [...t, ...add]));
@@ -142,25 +143,26 @@ export function ProgressSheet({ open, onOpenChange }: { open: boolean; onOpenCha
 
 /** The one place to put anything in: always on screen, every input one click away. */
 export function InputDock({ onTask, onCommand, onSpeak, onGo, inline = false }: { onTask(): void; onCommand(prefill: string): void; onSpeak(): void; onGo(page: "data" | "decisions" | "goals"): void; inline?: boolean }) {
+  const { t } = useT();
   const items: { label: string; hint: string; act(): void }[] = [
-    { label: "Add a task", hint: "What needs doing, who, by when", act: onTask },
-    { label: "Add context to a task", hint: "What happened, what it depends on", act: () => onCommand("note ") },
-    { label: "Speak a command", hint: "Say it; you confirm before it runs", act: onSpeak },
-    { label: "Import data", hint: "CSV, Google Sheet or Stripe", act: () => onGo("data") },
-    { label: "Compare options", hint: "A decision in Orion", act: () => onGo("decisions") },
-    { label: "Set a goal", hint: "Baseline, target, deadline", act: () => onGo("goals") },
+    { label: t("dock.task"), hint: t("dock.taskHint"), act: onTask },
+    { label: t("dock.note"), hint: t("dock.noteHint"), act: () => onCommand("note ") },
+    { label: t("dock.speak"), hint: t("dock.speakHint"), act: onSpeak },
+    { label: t("dock.import"), hint: t("dock.importHint"), act: () => onGo("data") },
+    { label: t("dock.compare"), hint: t("dock.compareHint"), act: () => onGo("decisions") },
+    { label: t("dock.goal"), hint: t("dock.goalHint"), act: () => onGo("goals") },
   ];
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className={inline ? "dock dock-inline" : "dock dock-float"} aria-label="Add something">
+      <DropdownMenu.Trigger className={inline ? "dock dock-inline" : "dock dock-float"} aria-label={t("dock.label")}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>
-        <span className="dock-t">Input</span>
+        <span className="dock-t">{t("dock.input")}</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu dock-menu" side={inline ? "bottom" : "top"} align="end" sideOffset={10}>
-          <DropdownMenu.Label className="menu-label">Put something in</DropdownMenu.Label>
+          <DropdownMenu.Label className="menu-label">{t("dock.heading")}</DropdownMenu.Label>
           {items.map((it) => (
             <DropdownMenu.Item key={it.label} className="menu-item dock-item" onSelect={it.act}>
               <b>{it.label}</b>

@@ -6542,3 +6542,136 @@ details.est b {
 
 .agent-vault { margin: 0; font-size: 0.8125rem; color: var(--muted, #5b6475); }
 .agent-vault:empty { display: none; }
+
+/* ------------------------------------------------------------- languages */
+/* <html lang> follows the chosen language (lib/i18n). Inter has no CJK or Tamil glyphs: name the system fonts that do. */
+:root:lang(zh) { --font: "Inter Variable", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif; }
+:root:lang(ja) { --font: "Inter Variable", "Inter", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP", sans-serif; }
+:root:lang(ko) { --font: "Inter Variable", "Inter", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+:root:lang(ta) { --font: "Inter Variable", "Inter", "Noto Sans Tamil", "Latha", "Tamil Sangam MN", "Nirmala UI", sans-serif; }
+/* Chinese and Japanese break between characters (strictly, no kinsoku violations); Korean between words. */
+:root:lang(zh) body, :root:lang(ja) body { line-break: strict; overflow-wrap: anywhere; }
+:root:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
+/* Tamil stacks vowel signs above and below: give lines room. */
+:root:lang(ta) body { line-height: 1.6; }
+/* Labels run longer in Tamil and the European languages: on a phone, buttons wrap instead of pushing the layout wider. */
+@media (max-width: 640px) {
+  :root:lang(ta) .btn, :root:lang(de) .btn, :root:lang(fr) .btn, :root:lang(ms) .btn, :root:lang(pt) .btn, :root:lang(es) .btn, :root:lang(it) .btn { white-space: normal; text-align: center; line-height: 1.25; }
+  .rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root:lang(ta) .agent-open, :root:lang(de) .agent-open { white-space: normal; max-width: 9.5rem; text-align: center; line-height: 1.2; }
+}
+.agent-lang { display: inline-flex; gap: 6px; align-items: center; }
+.agent-lang .lang-pick { width: auto; padding-block: 4px; font-size: inherit; }
+
+/* ---- Time on tasks: timer, chip, schedule; reminders settings ---- */
+.timer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.timer-clock {
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  min-width: 5ch;
+}
+.timer.is-running .timer-clock {
+  color: var(--accent-ink);
+}
+.timer.is-over .timer-clock,
+.timer.is-over .timer-pace {
+  color: var(--warn);
+}
+.timer-meter {
+  flex: 1 1 120px;
+  min-width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.timer-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #3d8fe6, #6db1f5);
+  transition: width 0.6s ease;
+}
+.timer.is-over .timer-meter > span {
+  background: var(--warn);
+}
+.timer-pace {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.timer-actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.timer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.timer-chip.is-over {
+  border-color: var(--warn);
+}
+.timer-chip-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.timer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 6px var(--good);
+  animation: timer-pulse 1.6s ease-in-out infinite;
+}
+@keyframes timer-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timer-dot {
+    animation: none;
+  }
+  .timer-meter > span {
+    transition: none;
+  }
+}
+@media (max-width: 760px) {
+  .timer-chip-key {
+    display: none;
+  }
+  .timer-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .timer-actions .btn {
+    flex: 1;
+  }
+}
+.task-when {
+  white-space: nowrap;
+}
+.sub-h {
+  margin: 18px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}

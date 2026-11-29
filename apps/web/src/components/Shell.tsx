@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BusinessProfile, SessionInfo } from "@archymedes/engine/api-types";
 import { BackendError, browserBackend, cloudBackend, HOSTED, SAVE_FAILED_EVENT } from "@/lib/backend";
 import type { Backend } from "@/lib/backend";
-import { EntProvider, ROLE, useEnt, useGet } from "@/lib/client";
+import { EntProvider, roleLabel, useEnt, useGet } from "@/lib/client";
 import { clearLocalFiles } from "@/lib/files";
 import { GuideSheet } from "./Guide";
 import { Onboarding } from "./Onboarding";
@@ -21,9 +21,12 @@ import { TaskSheet } from "./pages/TaskSheet";
 import { Logo } from "./Logo";
 import { CommandBar, MicIcon } from "./CommandBar";
 import { AgentPanel, MOVE_FORWARD, useAgentStatus, useRevenueFuel, useVaultLink } from "./Agent";
+import { useReminders } from "./Reminders";
+import { TimerChip } from "./TaskTimer";
 import { Hud, InputDock, ProgressSheet, XpToasts } from "./Game";
 import { NewTask } from "./pages/Compass";
 import { usePref } from "@/lib/prefs";
+import { useT } from "@/lib/i18n";
 
 /** How many pages get their own tab on a phone; the rest go under More. */
 const PHONE_TABS = 4;
@@ -41,6 +44,7 @@ const ICON: Record<Page, string> = {
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7 7 0 0 1-2 1.2L14.8 21h-4l-.3-2.4a7 7 0 0 1-2-1.2l-1.9.7-2-3.4 1.6-1.2a7 7 0 0 1 0-2.4L4.6 9.9l2-3.4 1.9.7a7 7 0 0 1 2-1.2L10.8 3.6h4l.3 2.4a7 7 0 0 1 2 1.2l1.9-.7 2 3.4-1.6 1.2a7 7 0 0 1 0 2.4",
 };
 
+/** English labels: the command parser's page names. Screens show t(`nav.${id}`). */
 export const NAV: { id: Page; label: string; idx: string }[] = [
   { id: "today", label: "Today", idx: "01" },
   { id: "goals", label: "Goals", idx: "02" },
@@ -74,6 +78,7 @@ export function OsApp({ backend: injected }: { backend?: Backend }) {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [bootError, setBootError] = useState<Error | null>(null);
   const [creating, setCreating] = useState(false);
+  const { t } = useT();
   const load = useCallback(async () => setSession(await backend.session()), [backend]);
   useEffect(() => {
     let live = true;
@@ -88,9 +93,9 @@ export function OsApp({ backend: injected }: { backend?: Backend }) {
     if (backend.kind === "cloud" && bootError instanceof BackendError && bootError.status === 401) {
       return (
         <main className="crash">
-          <h1>Sign in to your workspace.</h1>
-          <p>Your team workspace is available after you sign in.</p>
-          <a className="btn btn-primary" href="/auth/login">Sign in</a>
+          <h1>{t("shell.signInTitle")}</h1>
+          <p>{t("shell.signInBody")}</p>
+          <a className="btn btn-primary" href="/auth/login">{t("shell.signIn")}</a>
         </main>
       );
     }
@@ -133,6 +138,7 @@ export function OsApp({ backend: injected }: { backend?: Backend }) {
 
 function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: SessionInfo["identities"]; onSwitch(id: string): void; onNewWorkspace(): void; onReset(): void }) {
   const { me, setCurrency, backend } = useEnt();
+  const { t } = useT();
   const [page, setPage] = useState<Page>(readPage);
   const [decision, setDecision] = useState<string | null>(null);
   const [task, setTask] = useState<string | null>(null);
@@ -161,6 +167,7 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
   const vault = useVaultLink(true);
   const { call: entCall } = useEnt();
   useRevenueFuel(me.role === "admin" ? vault : null, entCall);
+  useReminders(vault, setTask);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -210,25 +217,25 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
   return (
     <div className={`os ${collapsed ? "is-collapsed" : ""}`}>
       <a href="#main" className="skip">
-        Skip to content
+        {t("shell.skip")}
       </a>
       <header className="top">
-        <button type="button" className="icon-btn rail-toggle" onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="rail" title={`${collapsed ? "Expand" : "Collapse"} sidebar (Ctrl+B)`}>
+        <button type="button" className="icon-btn rail-toggle" onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? t("shell.expandSidebar") : t("shell.collapseSidebar")} aria-expanded={!collapsed} aria-controls="rail" title={collapsed ? t("shell.expandTitle") : t("shell.collapseTitle")}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
             <path d="M9.5 4.5v15" />
             <path d={collapsed ? "M13 10l2 2-2 2" : "M16 10l-2 2 2 2"} />
           </svg>
         </button>
-        <a className="top-brand" href="/" aria-label="Archymedes home">
+        <a className="top-brand" href="/" aria-label={t("shell.home")}>
           <Logo />
         </a>
-        <nav className="crumbs" aria-label="Breadcrumb">
+        <nav className="crumbs" aria-label={t("shell.breadcrumb")}>
           <ol>
             <li>
               <span className="crumb-co">{info.data?.tenant.name ?? me.tenantName}</span>
             </li>
-            <li aria-current="page">{NAV.find((n) => n.id === page)?.label}</li>
+            <li aria-current="page">{t(`nav.${page}`)}</li>
           </ol>
         </nav>
         <div className="top-search">
@@ -237,15 +244,15 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
               <circle cx="11" cy="11" r="6.5" />
               <path d="M16 16l4.5 4.5" />
             </svg>
-            <span className="search-t">Search or type a command</span>
+            <span className="search-t">{t("shell.search")}</span>
             <kbd>⌘K</kbd>
           </button>
-          <button type="button" className="icon-btn search-mic" onClick={() => setCmd({ open: true, listen: true })} aria-label="Speak a command" title="Speak a command">
+          <button type="button" className="icon-btn search-mic" onClick={() => setCmd({ open: true, listen: true })} aria-label={t("shell.speak")} title={t("shell.speak")}>
             <MicIcon />
           </button>
           {agentOn && me.role !== "auditor" && (
-            <button type="button" className="btn btn-primary btn-sm agent-open" onClick={() => setAgent({ open: true, kickoff: null })} aria-keyshortcuts="Control+J Meta+J" title="Talk to Archymedes (⌘J)">
-              Talk to Archymedes
+            <button type="button" className="btn btn-primary btn-sm agent-open" onClick={() => setAgent({ open: true, kickoff: null })} aria-keyshortcuts="Control+J Meta+J" title={t("shell.talkTitle")}>
+              {t("shell.talk")}
             </button>
           )}
         </div>
@@ -253,20 +260,21 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
           {unsaved ? (
             <span role="alert">
               <button type="button" className="link save-failed" onClick={() => { setHash("settings"); setPage("settings"); }}>
-                Not saved: this browser refused to store more. Download a backup
+                {t("shell.notSaved")}
               </button>
             </span>
           ) : (
-            <span className="top-saved" title={backend.kind === "browser" ? "Saved in this browser" : "Saved to your team workspace"}>
+            <span className="top-saved" title={backend.kind === "browser" ? t("shell.savedBrowser") : t("shell.savedTeam")}>
               <span className="save-dot" aria-hidden="true" />
-              <span className="save-t">{backend.kind === "browser" ? "Saved in this browser" : "Team workspace"}</span>
+              <span className="save-t">{backend.kind === "browser" ? t("shell.savedBrowser") : t("shell.teamWorkspace")}</span>
             </span>
           )}
         </div>
         <div className="top-tools">
           {me.role !== "auditor" && <InputDock inline onTask={() => setAdding(true)} onCommand={(prefill) => setCmd({ open: true, listen: false, prefill })} onSpeak={() => setCmd({ open: true, listen: true })} onGo={(p) => nav.go(p)} />}
+          <TimerChip onOpen={setTask} />
           {game && <Hud onOpen={() => setProgressOpen(true)} />}
-          <button type="button" className="icon-btn" onClick={() => setGuide(true)} aria-label="How it works" title="How it works">
+          <button type="button" className="icon-btn" onClick={() => setGuide(true)} aria-label={t("shell.howItWorks")} title={t("shell.howItWorks")}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="9.25" />
               <path d="M9.6 9.3a2.5 2.5 0 0 1 4.85.85c0 1.7-2.45 2.2-2.45 3.6" />
@@ -275,7 +283,7 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
           </button>
           <span className="top-div" aria-hidden="true" />
           <DropdownMenu.Root>
-            <DropdownMenu.Trigger className="who" aria-label={`Signed in as ${me.name}, ${ROLE[me.role]}. Switch person`}>
+            <DropdownMenu.Trigger className="who" aria-label={t("shell.signedInAs", { name: me.name, role: roleLabel(me.role) })}>
               <span className="avatar" aria-hidden>
                 {me.name
                   .split(" ")
@@ -285,7 +293,7 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
               </span>
               <span className="who-t">
                 <b>{me.name}</b>
-                <small>{ROLE[me.role]}</small>
+                <small>{roleLabel(me.role)}</small>
               </span>
               <svg className="who-chev" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6 9l6 6 6-6" />
@@ -293,10 +301,10 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content className="menu" align="end" sideOffset={6}>
-                <DropdownMenu.Label className="menu-label">{backend.kind === "browser" ? "View as" : "Switch identity"}</DropdownMenu.Label>
+                <DropdownMenu.Label className="menu-label">{backend.kind === "browser" ? t("shell.viewAs") : t("shell.switchIdentity")}</DropdownMenu.Label>
                 {team.map((i) => (
                   <DropdownMenu.Item key={i.id} className={`menu-item ${i.id === me.id ? "is-me" : ""}`} onSelect={() => onSwitch(i.id)}>
-                    <b>{i.name}</b> <small>{ROLE[i.role]}</small>
+                    <b>{i.name}</b> <small>{roleLabel(i.role)}</small>
                   </DropdownMenu.Item>
                 ))}
                 {others.length > 0 && <DropdownMenu.Separator className="menu-sep" />}
@@ -307,39 +315,39 @@ function Shell({ identities, onSwitch, onNewWorkspace, onReset }: { identities: 
                 ))}
                 <DropdownMenu.Separator className="menu-sep" />
                 <DropdownMenu.Item className="menu-item" onSelect={onNewWorkspace}>
-                  New workspace…
+                  {t("shell.newWorkspace")}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
         </div>
       </header>
-      <nav className="rail" id="rail" aria-label="Primary">
+      <nav className="rail" id="rail" aria-label={t("shell.primary")}>
         <ul>
           {NAV.map((n, i) => (
             <li key={n.id} className={i >= PHONE_TABS ? "rail-extra" : undefined}>
-              <button type="button" className={page === n.id ? "is-on" : ""} aria-current={page === n.id ? "page" : undefined} onClick={() => nav.go(n.id)} title={collapsed ? n.label : undefined}>
+              <button type="button" className={page === n.id ? "is-on" : ""} aria-current={page === n.id ? "page" : undefined} onClick={() => nav.go(n.id)} title={collapsed ? t(`nav.${n.id}`) : undefined}>
                 <svg className="rail-ico" viewBox="0 0 24 24" aria-hidden="true">
                   <path d={ICON[n.id]} />
                 </svg>
-                <span className="rail-label">{n.label}</span>
+                <span className="rail-label">{t(`nav.${n.id}`)}</span>
               </button>
             </li>
           ))}
           {/* Phones show four tabs and More: eight never fit across a phone. */}
           <li className="rail-more">
             <DropdownMenu.Root>
-              <DropdownMenu.Trigger className={NAV.slice(PHONE_TABS).some((n) => n.id === page) ? "is-on" : ""} aria-label="More pages">
+              <DropdownMenu.Trigger className={NAV.slice(PHONE_TABS).some((n) => n.id === page) ? "is-on" : ""} aria-label={t("shell.morePages")}>
                 <svg className="rail-ico" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M5 12h.01M12 12h.01M19 12h.01" />
                 </svg>
-                <span className="rail-label">{NAV.slice(PHONE_TABS).find((n) => n.id === page)?.label ?? "More"}</span>
+                <span className="rail-label">{NAV.slice(PHONE_TABS).some((n) => n.id === page) ? t(`nav.${page}`) : t("shell.more")}</span>
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.Content className="menu" side="top" align="end" sideOffset={8}>
                   {NAV.slice(PHONE_TABS).map((n) => (
                     <DropdownMenu.Item key={n.id} className={`menu-item ${page === n.id ? "is-me" : ""}`} onSelect={() => nav.go(n.id)}>
-                      {n.label}
+                      {t(`nav.${n.id}`)}
                     </DropdownMenu.Item>
                   ))}
                 </DropdownMenu.Content>

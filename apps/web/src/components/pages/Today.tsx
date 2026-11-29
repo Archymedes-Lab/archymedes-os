@@ -2,7 +2,7 @@
 
 import type { TodayView } from "@archymedes/engine/api-types";
 import type { ActivityItem } from "@archymedes/engine/activity";
-import { date, goalStatus, metricValue, money, pct, STATE_LABEL, stateTone, useEnt, useGet } from "@/lib/client";
+import { date, goalStatus, goalStatusKey, metricValue, money, pct, STATE_LABEL, stateTone, useEnt, useGet } from "@/lib/client";
 import type { Nav, Page } from "../Shell";
 import { Button, Chip, Empty, ErrorLine, Explain, PageHead, Progress } from "../ui";
 import { Compounding, GoalBullet, LoopChain } from "../viz";
@@ -10,23 +10,19 @@ import { PrimeDirective } from "../Directive";
 import { Widgets } from "../Widgets";
 import { SinceLastLooked, useLastSeen } from "../Activity";
 import { usePref } from "@/lib/prefs";
+import { formatNumber, useT, type Key } from "@/lib/i18n";
 import { SharedContextBody, useSharedContext } from "../SharedContext";
 import { STATUS_LABEL, statusTone } from "./Compass";
+import { scheduleLabel } from "../TaskTimer";
 
 /** What each first-cycle step earns (see engine progress REWARDS). */
 const QUEST_XP: Record<string, number> = { data: 15, goal: 10, compare: 10, approve: 30, deliver: 25, learn: 40 };
 const STEP_PAGE: Record<string, Page> = { data: "data", goal: "goals", team: "settings", compare: "decisions", approve: "decisions", deliver: "compass", learn: "learning" };
-const WEAK_ACTION: Record<string, { text: string; page: Page; button: string }> = {
-  decisions: { text: "Compare options against a measurable goal and record the forecast before approving.", page: "decisions", button: "Open decisions" },
-  execution: { text: "Approved work is not being delivered with proof. Clear blockers and close tasks with evidence.", page: "compass", button: "Open Compass" },
-  learning: { text: "Delivered work is not being reviewed. Compare outcomes with forecasts and record the lesson.", page: "learning", button: "Open learning" },
+const WEAK_ACTION: Record<string, { text: Key; page: Page; button: Key; link: Key }> = {
+  decisions: { text: "weak.decisions", page: "decisions", button: "weak.decisionsButton", link: "loop.decisions" },
+  execution: { text: "weak.execution", page: "compass", button: "weak.executionButton", link: "loop.execution" },
+  learning: { text: "weak.learning", page: "learning", button: "weak.learningButton", link: "loop.learning" },
 };
-
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-function lede(decisions: number, tasks: number, revisits: number): string {
-  const base = `${plural(decisions, "decision")} and ${plural(tasks, "task")} waiting on you`;
-  return revisits ? `${base}, and ${plural(revisits, "past decision")} due for another look.` : `${base}.`;
-}
 
 export function TodayPage({ nav }: { nav: Nav }) {
   const { data, error } = useGet<TodayView>("/today");
@@ -34,23 +30,28 @@ export function TodayPage({ nav }: { nav: Nav }) {
   const since = useLastSeen();
   const [game] = usePref("game", true);
   const { me } = useEnt();
+  const { t, tn } = useT();
   if (error) return <ErrorLine error={error.message} />;
-  if (!data) return <div className="loading">Loading…</div>;
+  if (!data) return <div className="loading">{t("common.loading")}</div>;
   const cur = data.profile.currency;
   const steps = data.gettingStarted;
   const doneSteps = steps.filter((s) => s.done).length;
   const loop = data.winning.loop;
   const goals = data.winning.goals;
   const weak = WEAK_ACTION[loop.weakest];
+  const tUnassigned = t("today.unassigned");
+  const nDecisions = tn("today.decisions", data.attention.length);
+  const nTasks = tn("today.tasks", data.tasks.filter((x) => x.ownerId === me.id).length);
+  const lede = data.revisits.length ? t("today.ledeRevisits", { decisions: nDecisions, tasks: nTasks, revisits: tn("today.pastDecisions", data.revisits.length) }) : t("today.lede", { decisions: nDecisions, tasks: nTasks });
   return (
     <>
-      <PageHead index="01" title="Today" lede={<Briefing data={data} since={since} fallback={lede(data.attention.length, data.tasks.filter((t) => t.ownerId === me.id).length, data.revisits.length)} />} />
+      <PageHead index="01" title={t("today.title")} lede={<Briefing data={data} since={since} fallback={lede} />} />
 
       <PrimeDirective nav={nav} />
 
       <section className="win" aria-labelledby="win-h">
         <h2 id="win-h" className="sr-only">
-          Chance of winning
+          {t("today.chanceH")}
         </h2>
         {data.kpis.map((k) => {
           const g = goals.find((x) => x.objectiveId === k.objectiveId);
@@ -59,16 +60,16 @@ export function TodayPage({ nav }: { nav: Nav }) {
               <span className="win-name">
                 {k.name} {k.status === "active" && <Chip tone={goalStatus(g?.pWin).tone}>{goalStatus(g?.pWin).label}</Chip>}
               </span>
-              <Explain text="P(Win | X): the chance this goal is met by its deadline — the data trend plus approved work, discounted by how reliably your team delivers.">
-                <button type="button" className="win-p" aria-label={`Chance of winning ${g?.pWin == null ? "unknown" : pct(g.pWin)}. What does this mean?`}>
+              <Explain text={t("today.pWinExplain")}>
+                <button type="button" className="win-p" aria-label={t("today.pWinAria", { value: g?.pWin == null ? t("today.unknown") : pct(g.pWin) })}>
                   {g?.pWin === null || g?.pWin === undefined ? "—" : pct(g.pWin)}
                 </button>
               </Explain>
-              <span className="win-sub">{k.status === "draft" ? "Goal not ready — finish setup to measure it" : g?.initiatives ? `chance of winning · ${g.initiatives} initiative${g.initiatives === 1 ? "" : "s"} counted · trend alone ${pct(g.pWinTrendOnly)}` : "chance of winning on the current trend"}</span>
+              <span className="win-sub">{k.status === "draft" ? t("today.goalNotReady") : g?.initiatives ? tn("today.chanceInitiatives", g.initiatives, { trend: pct(g.pWinTrendOnly) }) : t("today.chanceTrend")}</span>
               {k.status === "active" && <GoalBullet baseline={k.baseline?.value ?? null} target={k.target.value} actual={k.actual} forecast={k.forecast} format={(v) => metricValue(v, k.unit, cur, true)} direction={k.direction} />}
               <span className="win-foot">
-                <span>Now {metricValue(k.actual, k.unit, cur, true)}</span>
-                <span>Target {metricValue(k.target.value, k.unit, cur, true)}</span>
+                <span>{t("today.now", { value: metricValue(k.actual, k.unit, cur, true) })}</span>
+                <span>{t("today.target", { value: metricValue(k.target.value, k.unit, cur, true) })}</span>
               </span>
             </article>
           );
@@ -80,13 +81,13 @@ export function TodayPage({ nav }: { nav: Nav }) {
         items={[
           {
             id: "changes",
-            title: "Since you last looked",
+            title: t("today.sinceH"),
             wide: true,
             children: <SinceLastLooked nav={nav} since={since} />,
           },
           {
             id: "loop",
-            title: "Winning = Good decisions × Effective execution × Continuous learning",
+            title: t("today.loopH"),
             wide: true,
             className: "sec-loop",
             children: (
@@ -94,28 +95,26 @@ export function TodayPage({ nav }: { nav: Nav }) {
                 <LoopChain pD={loop.pD} pA={loop.pAgivenD} pL={loop.pLgivenDA} weakest={loop.weakest} />
                 <div className="callout">
                   <p>
-                    <b>Weakest link: {loop.weakest}.</b> {weak.text}
+                    <b>{t("today.weakest", { link: t(weak.link) })}</b> {t(weak.text)}
                   </p>
                   <Button variant="primary" size="sm" onClick={() => nav.go(weak.page)}>
-                    {weak.button}
+                    {t(weak.button)}
                   </Button>
                 </div>
                 <details className="tech">
-                  <summary>How this is calculated</summary>
-                  <p>
-                    P(D) is the share of decisions made with a measurable goal, a baseline and a recorded forecast ({loop.counts.goodDecisions} of {loop.counts.decided}). P(A|D) is the share of approved work and tasks delivered with proof ({loop.counts.delivered} of {loop.counts.executed}). P(L|D,A) is the share of delivered work that was reviewed against its forecast ({loop.counts.learned} of {loop.counts.measurable}). Each is Laplace-smoothed, and winning is their product.
-                  </p>
+                  <summary>{t("today.howCalc")}</summary>
+                  <p>{t("today.howCalcBody", { good: loop.counts.goodDecisions, decided: loop.counts.decided, delivered: loop.counts.delivered, executed: loop.counts.executed, learned: loop.counts.learned, measurable: loop.counts.measurable })}</p>
                 </details>
               </>
             ),
           },
           {
             id: "aftermath",
-            title: "Aftermath",
+            title: t("today.aftermathH"),
             wide: true,
             aside: (
               <Button variant="ghost" size="sm" onClick={() => nav.go("learning")}>
-                All results
+                {t("today.allResults")}
               </Button>
             ),
             children: <Aftermath data={data} nav={nav} />,
@@ -124,16 +123,14 @@ export function TodayPage({ nav }: { nav: Nav }) {
             ? [
                 {
                   id: "cycle",
-                  title: "Your first cycle",
+                  title: t("today.cycleH"),
                   wide: true,
                   aside: (
-                    <span className="muted">
-                      {doneSteps} of {steps.length} done
-                    </span>
+                    <span className="muted">{t("today.cycleDone", { done: doneSteps, total: steps.length })}</span>
                   ),
                   children: (
                     <>
-                      <Progress value={doneSteps / steps.length} label="First cycle progress" />
+                      <Progress value={doneSteps / steps.length} label={t("today.cycleProgress")} />
                       <ol className="checklist">
                         {steps.map((s, i) => (
                           <li key={s.key} className={s.done ? "is-done" : s.key === steps.find((x) => !x.done)?.key ? "is-next" : ""}>
@@ -148,7 +145,7 @@ export function TodayPage({ nav }: { nav: Nav }) {
                             </span>
                             {!s.done && (
                               <Button size="sm" onClick={() => nav.go(STEP_PAGE[s.key])}>
-                                Start
+                                {t("common.start")}
                               </Button>
                             )}
                           </li>
@@ -161,15 +158,15 @@ export function TodayPage({ nav }: { nav: Nav }) {
             : []),
           {
             id: "next",
-            title: "Next in Compass",
+            title: t("today.nextH"),
             aside: (
               <Button variant="ghost" size="sm" onClick={() => nav.go("compass")}>
-                All tasks
+                {t("today.allTasks")}
               </Button>
             ),
             children:
               data.tasks.length === 0 ? (
-                <Empty>No open tasks.</Empty>
+                <Empty>{t("today.noTasks")}</Empty>
               ) : (
                 <ul className="rows">
                   {data.tasks.map((t) => (
@@ -178,7 +175,7 @@ export function TodayPage({ nav }: { nav: Nav }) {
                         <span className="row-key">{t.key}</span>
                         <span className="row-main">
                           <b>{t.title}</b>
-                          <span className="muted">{[t.ownerName ?? "Unassigned", ...t.reasons.slice(0, 2)].join(" · ")}</span>
+                          <span className="muted">{[t.ownerName ?? tUnassigned, scheduleLabel(t), ...t.reasons.slice(0, 2)].filter(Boolean).join(" · ")}</span>
                         </span>
                         <Chip tone={statusTone(t.status)}>{STATUS_LABEL[t.status]}</Chip>
                       </button>
@@ -191,7 +188,7 @@ export function TodayPage({ nav }: { nav: Nav }) {
             ? [
                 {
                   id: "shared",
-                  title: "Shared context",
+                  title: t("today.sharedH"),
                   aside: <span className="muted">{shared.context?.name ?? shared.project}{shared.revision != null ? ` · rev ${shared.revision}` : ""}</span>,
                   children: <SharedContextBody d={shared} />,
                 },
@@ -199,30 +196,30 @@ export function TodayPage({ nav }: { nav: Nav }) {
             : []),
           {
             id: "compounding",
-            title: "Advantage compounding",
+            title: t("today.compoundingH"),
             aside: (
               <Button variant="ghost" size="sm" onClick={() => nav.go("advantages")}>
-                Advantages
+                {t("nav.advantages")}
               </Button>
             ),
             children: (
               <>
                 <Compounding cycles={data.defensibility.cycles} />
                 <p className="note">
-                  {data.defensibility.assets} lasting asset{data.defensibility.assets === 1 ? "" : "s"} · {data.defensibility.decisionDataPairs} forecast-and-outcome pairs of your own decision data.
+                  {tn("today.assets", data.defensibility.assets, { pairs: formatNumber(data.defensibility.decisionDataPairs) })}
                 </p>
                 <p className="note">
-                  <b>Track record.</b> {data.trackRecord.summary}
+                  <b>{t("today.trackRecord")}</b> {data.trackRecord.summary}
                 </p>
               </>
             ),
           },
           {
             id: "attention",
-            title: "Decisions waiting on you",
+            title: t("today.attentionH"),
             children:
               data.attention.length === 0 ? (
-                <Empty>Nothing waiting on you.</Empty>
+                <Empty>{t("today.nothingWaiting")}</Empty>
               ) : (
                 <ul className="rows">
                   {data.attention.map((d) => (
@@ -246,7 +243,7 @@ export function TodayPage({ nav }: { nav: Nav }) {
             ? [
                 {
                   id: "blockers",
-                  title: "Blockers",
+                  title: t("today.blockersH"),
                   children: (
                     <ul className="bullets">
                       {data.blockers.map((b) => (
@@ -261,7 +258,7 @@ export function TodayPage({ nav }: { nav: Nav }) {
             ? [
                 {
                   id: "revisits",
-                  title: "Due for another look",
+                  title: t("today.revisitsH"),
                   aside: <span className="muted">{data.revisits.length}</span>,
                   children: (
                     <ul className="rows">
@@ -271,10 +268,10 @@ export function TodayPage({ nav }: { nav: Nav }) {
                             <span className="row-main">
                               <b>{r.title}</b>
                               <span className="muted">
-                                {r.next === "expand" ? "Expand it" : "Revise it"} · {r.lesson}
+                                {r.next === "expand" ? t("today.expand") : t("today.revise")} · {r.lesson}
                               </span>
                             </span>
-                            <span className={r.overdue ? "revisit-due" : "muted"}>{r.overdue ? `Overdue since ${date(r.revisitOn)}` : `Revisit ${date(r.revisitOn)}`}</span>
+                            <span className={r.overdue ? "revisit-due" : "muted"}>{r.overdue ? t("today.overdue", { date: date(r.revisitOn) }) : t("today.revisit", { date: date(r.revisitOn) })}</span>
                           </button>
                         </li>
                       ))}
@@ -289,7 +286,7 @@ export function TodayPage({ nav }: { nav: Nav }) {
   );
 }
 
-const NEXT_LABEL = { expand: "Expand it", revise: "Revise it", stop: "Stop it" } as const;
+const NEXT_LABEL = { expand: "today.expand", revise: "today.revise", stop: "today.stop" } as const satisfies Record<string, Key>;
 
 /** What happened after each decision: results against forecasts, lessons, and what to do next. */
 function Aftermath({ data, nav }: { data: TodayView; nav: Nav }) {
@@ -298,41 +295,39 @@ function Aftermath({ data, nav }: { data: TodayView; nav: Nav }) {
   const pending = data.outcomes.filter((o) => o.status === "pending_review");
   const reviewed = data.outcomes.filter((o) => o.status !== "pending_review").slice(0, 3);
   const cal = data.defensibility.taskCalibration;
+  const { t, tn } = useT();
   return (
     <div className="am">
       <div className="am-figs">
         <div className="am-fig">
-          <span className="am-k">Results reviewed</span>
+          <span className="am-k">{t("am.reviewed")}</span>
           <b className="am-v">{data.outcomes.length - pending.length}</b>
-          <span className="am-s">{pending.length ? `${pending.length} waiting for review` : "none waiting"}</span>
+          <span className="am-s">{pending.length ? t("am.waiting", { n: pending.length }) : t("am.noneWaiting")}</span>
         </div>
         <div className="am-fig">
-          <span className="am-k">Forecasts delivered</span>
+          <span className="am-k">{t("am.delivered")}</span>
           <b className="am-v">{tr.realization == null ? "—" : pct(tr.realization)}</b>
-          <span className="am-s">{tr.realization == null ? "review a result to start" : "of what was forecast, measured"}</span>
+          <span className="am-s">{tr.realization == null ? t("am.startReview") : t("am.ofForecast")}</span>
         </div>
         <div className="am-fig">
-          <span className="am-k">Goals hit</span>
+          <span className="am-k">{t("am.goalsHit")}</span>
           <b className="am-v">{tr.hitRate == null ? "—" : pct(tr.hitRate)}</b>
-          <span className="am-s">of verified results</span>
+          <span className="am-s">{t("am.ofVerified")}</span>
         </div>
         <div className="am-fig">
-          <span className="am-k">Forecasting</span>
-          <b className="am-v am-bias">{tr.bias === "unknown" ? "—" : tr.bias}</b>
-          <span className="am-s">{cal.n ? `task impact off by ${cal.meanAbsError!.toFixed(1)} on average` : "debrief tasks to calibrate"}</span>
+          <span className="am-k">{t("am.forecasting")}</span>
+          <b className="am-v am-bias">{tr.bias === "unknown" ? "—" : t(`am.bias.${tr.bias}`)}</b>
+          <span className="am-s">{cal.n ? t("am.offBy", { n: cal.meanAbsError!.toFixed(1) }) : t("am.debrief")}</span>
         </div>
       </div>
       <p className="am-summary">{tr.summary}</p>
       {pending.length > 0 && (
         <div className="callout">
           <p>
-            <b>
-              {pending.length} result{pending.length === 1 ? "" : "s"} measured and waiting for review.
-            </b>{" "}
-            Reviewing earns the most XP and teaches Orion how far to trust the next forecast.
+            <b>{tn("am.pending", pending.length)}</b> {t("am.pendingWhy")}
           </p>
           <Button variant="primary" size="sm" onClick={() => nav.openDecision(pending[0].decisionId)}>
-            Review now
+            {t("am.reviewNow")}
           </Button>
         </div>
       )}
@@ -343,24 +338,22 @@ function Aftermath({ data, nav }: { data: TodayView; nav: Nav }) {
               <button type="button" className="row" onClick={() => nav.openDecision(o.decisionId)}>
                 <span className="row-main">
                   <b>{o.decisionTitle}</b>
-                  <span className="muted">{[o.next && NEXT_LABEL[o.next], o.reviewRationale].filter(Boolean).join(" · ") || "Reviewed"}</span>
+                  <span className="muted">{[o.next && t(NEXT_LABEL[o.next]), o.reviewRationale].filter(Boolean).join(" · ") || t("am.reviewedChip")}</span>
                 </span>
                 <span className="row-num">
                   {money(o.measurement.incrementalTotalMinor, cur)}
-                  <small className="muted"> vs {money(o.predicted.evRevenueMinor, cur)}</small>
+                  <small className="muted"> {t("am.vs", { value: money(o.predicted.evRevenueMinor, cur) })}</small>
                 </span>
-                <Chip tone={o.goalMet ? "good" : "warn"}>{o.goalMet ? "Goal met" : "Missed"}</Chip>
+                <Chip tone={o.goalMet ? "good" : "warn"}>{o.goalMet ? t("am.goalMet") : t("am.missed")}</Chip>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {data.outcomes.length === 0 && <Empty>No results yet. When approved work is delivered, its result is measured here against the forecast.</Empty>}
+      {data.outcomes.length === 0 && <Empty>{t("am.empty")}</Empty>}
       <details className="tech">
-        <summary>How the track record works</summary>
-        <p>
-          Each verified result pairs a forecast with what was measured, weighted by how strong the measurement is. Realization is measured ÷ forecast across those pairs ({tr.n} so far, {tr.effectiveN.toFixed(1)} after weighting). New forecasts in Orion are multiplied by {tr.adjustment.toFixed(2)}: your realization pulled toward 1 until there is enough evidence to trust it.
-        </p>
+        <summary>{t("am.howH")}</summary>
+        <p>{t("am.howBody", { n: tr.n, effective: tr.effectiveN.toFixed(1), adjustment: tr.adjustment.toFixed(2) })}</p>
       </details>
     </div>
   );
@@ -369,11 +362,12 @@ function Aftermath({ data, nav }: { data: TodayView; nav: Nav }) {
 /** The day in one line, written from the live state: the goal that needs attention, what changed, what is next. */
 function Briefing({ data, since, fallback }: { data: TodayView; since: string; fallback: string }) {
   const changes = useGet<{ items: ActivityItem[] }>(`/activity?since=${encodeURIComponent(since)}`).data?.items.length ?? 0;
+  const { t, tn } = useT();
   const worst = [...data.winning.goals].filter((g) => g.pWin != null).sort((a, b) => a.pWin! - b.pWin!)[0];
   const parts: string[] = [];
-  if (worst) parts.push(`${worst.name} is ${goalStatus(worst.pWin).label.toLowerCase()} (${pct(worst.pWin)})`);
-  if (changes) parts.push(`${changes} change${changes === 1 ? "" : "s"} since you last looked`);
-  if (data.attention.length) parts.push(`${data.attention.length} decision${data.attention.length === 1 ? "" : "s"} waiting on you`);
-  if (data.revisits.length) parts.push(`${data.revisits.length} past decision${data.revisits.length === 1 ? "" : "s"} due for another look`);
+  if (worst) parts.push(t("brief.goal", { goal: worst.name, status: t(`brief.status.${goalStatusKey(worst.pWin)}`), pct: pct(worst.pWin) }));
+  if (changes) parts.push(tn("brief.changes", changes));
+  if (data.attention.length) parts.push(tn("brief.waiting", data.attention.length));
+  if (data.revisits.length) parts.push(tn("brief.revisits", data.revisits.length));
   return <span aria-live="polite">{parts.length ? `${parts.join(" · ")}.` : fallback}</span>;
 }

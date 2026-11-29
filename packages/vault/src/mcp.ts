@@ -18,7 +18,7 @@ export const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 
 export const INSTRUCTIONS =
-  "Archymedes Context Vault: one person's live, coherent context (payments, calendar, documents, decisions and " +
+  "Archymedes Context Vault: one person's live, coherent context (payments, calendar, documents, Slack messages, decisions and " +
   "measured outcomes), read with their permission. Start with `search` or `timeline`; use `get_entity` to see " +
   "everything about one person, company or customer across sources, and `track_record` before advising on a " +
   "forecast: it shows how past forecasts compared with measured results. Every record carries provenance " +
@@ -57,11 +57,11 @@ interface ToolDef {
   annotations: Record<string, unknown>;
 }
 
-const KINDS: RecordKind[] = ["payment", "event", "file", "email", "note", "customer", "decision"];
+const KINDS: RecordKind[] = ["payment", "event", "file", "email", "note", "customer", "decision", "message", "task"];
 const ro = (title: string) => ({ title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: "string", description, ...extra });
 const kindsProp = { type: "array", items: { type: "string", enum: KINDS }, description: "Only these record kinds." };
-const sourcesProp = { type: "array", items: { type: "string" }, description: "Only these sources, e.g. stripe, calendar, drive, ctx." };
+const sourcesProp = { type: "array", items: { type: "string" }, description: "Only these sources, e.g. stripe, calendar, drive, slack, ctx." };
 
 export const TOOLS: ToolDef[] = [
   {
@@ -136,6 +136,7 @@ export function present(r: RecordBody, linked: { entityId: string; rel: string }
     file: pick(["name", "mimeType", "modifiedTime", "webViewLink", "owners"]),
     decision: pick(["status", "approvedBy", "approvedAt", "project"]),
     note: pick(["project"]),
+    message: pick(["channel", "channelName", "user", "userName", "userEmail", "threadTs", "permalink"]),
   };
   const text = Object.fromEntries(TEXT_FIELDS.filter((k) => typeof d[k] === "string" && d[k]).map((k) => [k, String(d[k]).slice(0, 4_000)]));
   const external = r.authorClass === "external";

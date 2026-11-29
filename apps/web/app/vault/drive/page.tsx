@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { Logo } from "@/components/Logo";
+import { tr, trn, useT } from "@/lib/i18n";
 
 /**
  * Drive file picker for the Context Vault (architecture §6, stage 2). The vault reads Drive with `drive.file`:
@@ -64,13 +65,14 @@ function loadScript(src: string): Promise<void> {
 }
 
 export default function VaultDrivePage() {
-  const [status, setStatus] = useState(CONFIGURED ? "" : "Drive picking is not set up yet: the vault's Google OAuth client still needs to be created.");
+  const { t } = useT();
+  const [status, setStatus] = useState("");
   const [picked, setPicked] = useState<Picked[]>([]);
   const [busy, setBusy] = useState(false);
 
   const choose = useCallback(async () => {
     setBusy(true);
-    setStatus("Opening Google…");
+    setStatus(tr("drive.opening"));
     try {
       await Promise.all([loadScript("https://accounts.google.com/gsi/client"), loadScript("https://apis.google.com/js/api.js")]);
       await new Promise<void>((r) => window.gapi!.load("picker", r));
@@ -78,7 +80,7 @@ export default function VaultDrivePage() {
         const client = window.google!.accounts.oauth2.initTokenClient({
           client_id: CLIENT_ID,
           scope: SCOPE,
-          callback: (r) => (r.access_token ? resolve(r.access_token) : reject(new Error(r.error ?? "Google sign-in was cancelled."))),
+          callback: (r) => (r.access_token ? resolve(r.access_token) : reject(new Error(r.error ?? tr("drive.cancelled")))),
         });
         client.requestAccessToken({ prompt: "" });
       });
@@ -92,22 +94,22 @@ export default function VaultDrivePage() {
         .setDeveloperKey(API_KEY)
         .addView(view)
         .enableFeature(g.picker.Feature.MULTISELECT_ENABLED)
-        .setTitle("Choose files your vault may read")
+        .setTitle(tr("drive.pickerTitle"))
         .setCallback((d) => {
           if (d.action === g.picker.Action.PICKED) {
             const docs = (d.docs ?? []).map((x) => ({ id: x.id, name: x.name, mimeType: x.mimeType }));
             setPicked((prev) => [...prev, ...docs.filter((x) => !prev.some((p) => p.id === x.id))]);
-            setStatus(`${docs.length} file${docs.length === 1 ? "" : "s"} shared with your vault. It reads them on its next sync, within 15 minutes.`);
+            setStatus(trn("drive.shared", docs.length));
             setBusy(false);
           } else if (d.action === g.picker.Action.CANCEL) {
-            setStatus("Nothing was chosen.");
+            setStatus(tr("drive.nothing"));
             setBusy(false);
           }
         })
         .build()
         .setVisible(true);
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : "Google could not be reached.");
+      setStatus(e instanceof Error ? e.message : tr("drive.unreachable"));
       setBusy(false);
     }
   }, []);
@@ -115,26 +117,22 @@ export default function VaultDrivePage() {
   return (
     <main className="ob" id="main">
       <header className="ob-head">
-        <a href="/" className="top-brand" aria-label="Archymedes home">
+        <a href="/" className="top-brand" aria-label={t("shell.home")}>
           <Logo />
         </a>
       </header>
       <div className="ob-main">
-        <h1>Choose Drive files for your vault</h1>
-        <p className="ob-lede">
-          Your vault never sees your whole Drive. It reads only the files you choose here. Files owned by someone
-          else are marked as outside content, and an AI assistant sees them only if you allowed outside content
-          in its access.
-        </p>
-        <p className="ob-lede">Use the same Google account you connected to your vault.</p>
+        <h1>{t("drive.title")}</h1>
+        <p className="ob-lede">{t("drive.lede")}</p>
+        <p className="ob-lede">{t("drive.account")}</p>
         <button type="button" className="btn btn-primary btn-md" onClick={choose} disabled={!CONFIGURED || busy} aria-busy={busy}>
-          {busy ? "Waiting for Google…" : "Choose files"}
+          {busy ? t("drive.waiting") : t("drive.choose")}
         </button>
         <p role="status" aria-live="polite">
-          {status}
+          {status || (CONFIGURED ? "" : t("drive.notSetUp"))}
         </p>
         {picked.length > 0 && (
-          <ul aria-label="Files shared with your vault">
+          <ul aria-label={t("drive.list")}>
             {picked.map((p) => (
               <li key={p.id}>{p.name}</li>
             ))}

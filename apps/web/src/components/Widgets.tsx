@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { usePref } from "@/lib/prefs";
+import { tr } from "@/lib/i18n";
 
 export interface Widget {
   id: string;
@@ -79,8 +80,8 @@ export function Widgets({ layoutKey, items }: { layoutKey: string; items: Widget
                 <button
                   type="button"
                   className="wg-grip"
-                  aria-label={`Move ${w.title}. Use the arrow keys; it is number ${idx + 1} of ${order.length}.`}
-                  title="Drag to move"
+                  aria-label={tr("widget.move", { title: w.title, n: idx + 1, total: order.length })}
+                  title={tr("widget.drag")}
                   onPointerDown={() => setArmed(id)}
                   onPointerUp={() => setArmed(null)}
                   onKeyDown={(e) => {
@@ -100,7 +101,7 @@ export function Widgets({ layoutKey, items }: { layoutKey: string; items: Widget
                 </button>
                 <h2 id={hid}>{w.title}</h2>
                 {w.aside && !closed && <div className="sec-aside">{w.aside}</div>}
-                <button type="button" className="wg-fold" aria-expanded={!closed} aria-controls={`${hid}-body`} aria-label={`${closed ? "Show" : "Hide"} ${w.title}`} onClick={() => toggle(id)}>
+                <button type="button" className="wg-fold" aria-expanded={!closed} aria-controls={`${hid}-body`} aria-label={tr(closed ? "widget.show" : "widget.hide", { title: w.title })} onClick={() => toggle(id)}>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d={closed ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6"} />
                   </svg>

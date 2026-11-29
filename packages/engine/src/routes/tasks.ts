@@ -2,13 +2,15 @@
 import { MOAT_KINDS } from "../api-types";
 import type { Task, TaskStatus } from "../api-types";
 import { isOpenTask, rankTasks, taskCalibration } from "../compass";
+import { DEFAULT_REMIND_BEFORE, parseSchedule } from "../schedule";
+import { effortCalibration, onEstimate, runningFor, timerState, timerStep, TimerError, type TimerAction } from "../timer";
 import { extractContext } from "../context";
 import { ApiError, LANES, asObj, bad, int, isoDate, notFound, num, ok, oneOf, str } from "../kernel";
 import type { Ctx } from "../kernel";
 import type { EnterpriseApi } from "../api";
 
 /** What the tasks routes may use from the core, and nothing else. */
-export type TasksKernel = Pick<EnterpriseApi, "audit" | "contextScope" | "drop" | "goalRisk" | "id" | "need" | "newTask" | "notesView" | "on" | "opts" | "scoped" | "state" | "taskFor" | "taskView" | "tasks" | "touch">;
+export type TasksKernel = Pick<EnterpriseApi, "audit" | "contextScope" | "drop" | "endTimer" | "goalRisk" | "id" | "need" | "newTask" | "notesView" | "on" | "opts" | "scoped" | "state" | "taskFor" | "taskView" | "tasks" | "touch">;
 
 /** An owner must be someone who can work on tasks: never an auditor, who only reads. */
 function taskOwner(core: Pick<TasksKernel, "scoped" | "state">, ctx: Ctx, id: string): string {
@@ -28,12 +30,18 @@ export function registerTasks(core: TasksKernel): void {
       if (!Array.isArray(v) || v.length > 20 || !v.every((x) => typeof x === "string" && x.length <= 300)) throw bad(`${name} must be a list of short texts`);
       return (v as string[]).map((x) => x.trim()).filter(Boolean);
     };
+    const schedule = (b: Record<string, unknown>): Task["scheduledAt"] => {
+      const r = parseSchedule(b.scheduledAt);
+      if (!r.ok) throw bad(r.message);
+      return r.value;
+    };
+    const estimate = (b: Record<string, unknown>): number | null => (b.estimateMinutes === null ? null : int(b, "estimateMinutes", 1, 10_080));
     core.on("GET", "/tasks", (ctx) => {
       const all = core.tasks(ctx.tenant.id);
       const ranked = rankTasks(all, core.opts.now(), core.goalRisk(ctx.tenant.id)).map((r) => core.taskView(r.task, r.score, r.reasons, r.compass));
       const closedAt = (t: Task) => t.completedAt ?? t.dropped?.at ?? "";
       const done = all.filter((t) => !isOpenTask(t)).sort((a, b) => closedAt(b).localeCompare(closedAt(a))).map((t) => core.taskView(t));
-      return ok({ tasks: [...ranked, ...done], calibration: taskCalibration(all) });
+      return ok({ tasks: [...ranked, ...done], calibration: { ...taskCalibration(all), effort: effortCalibration(all, Date.parse(core.opts.now())) } });
     });
     core.on("POST", "/tasks", (ctx, _p, req) => {
       core.need(ctx, "task");
@@ -50,6 +58,8 @@ export function registerTasks(core: TasksKernel): void {
         confidence: b.confidence === undefined ? 0.5 : num(b, "confidence", 0, 1),
         effortDays: b.effortDays === undefined ? 2 : num(b, "effortDays", 0.1, 365),
         moat: parseMoat(b.moat),
+        ...(b.scheduledAt !== undefined && b.scheduledAt !== null ? { scheduledAt: schedule(b), remindBefore: b.remindBefore === undefined ? DEFAULT_REMIND_BEFORE : int(b, "remindBefore", 0, 10_080) } : {}),
+        ...(b.estimateMinutes !== undefined && b.estimateMinutes !== null ? { estimateMinutes: estimate(b), estimateSetAt: core.opts.now() } : {}),
       });
       return ok({ task: core.taskView(t) }, 201);
     });
@@ -92,6 +102,14 @@ export function registerTasks(core: TasksKernel): void {
       if (b.confidence !== undefined) t.confidence = num(b, "confidence", 0, 1);
       if (b.effortDays !== undefined) t.effortDays = num(b, "effortDays", 0.1, 365);
       if (b.moat !== undefined) t.moat = parseMoat(b.moat);
+      if (b.scheduledAt !== undefined) t.scheduledAt = schedule(b);
+      if (b.remindBefore !== undefined) t.remindBefore = int(b, "remindBefore", 0, 10_080);
+      if (b.estimateMinutes !== undefined) {
+        // An estimate is a forecast: it locks once the work starts, so it cannot be fitted to what happened.
+        if (timerState(t.timeLog, Date.parse(core.opts.now())).started) throw new ApiError(409, "estimate_locked", "The estimate is fixed once the timer has started.");
+        t.estimateMinutes = estimate(b);
+        t.estimateSetAt = t.estimateMinutes === null ? null : core.opts.now();
+      }
       if (b.status !== undefined) {
         const status = oneOf(b, "status", ["todo", "doing", "blocked"] as const satisfies readonly TaskStatus[]);
         if (!isOpenTask(t)) throw new ApiError(409, "invalid_transition", `This task is ${t.status}; add a new task instead.`);
@@ -99,6 +117,37 @@ export function registerTasks(core: TasksKernel): void {
         if (status === "doing") t.startedAt ??= core.opts.now();
       }
       core.touch(t, ctx, "task.updated", t.status);
+      return ok({ task: core.taskView(t) });
+    });
+    core.on("POST", "/tasks/{id}/timer", (ctx, p, req) => {
+      core.need(ctx, "task");
+      const t = core.taskFor(ctx, p.id);
+      const action = oneOf(asObj(req.body), "action", ["start", "pause", "stop"] as const satisfies readonly TimerAction[]);
+      if (!isOpenTask(t)) throw new ApiError(409, "invalid_transition", `This task is ${t.status}.`);
+      const now = core.opts.now();
+      try {
+        if (action === "start") {
+          const entries = timerStep(t.timeLog, "start", ctx.actor.id, now);
+          // One running timer per person: starting this one pauses the other.
+          const other = runningFor(core.tasks(ctx.tenant.id).filter((x) => x.id !== t.id), ctx.actor.id, Date.parse(now));
+          if (other) {
+            const o = core.tasks(ctx.tenant.id).find((x) => x.id === other)!;
+            core.endTimer(o, ctx, "pause");
+            core.touch(o, ctx, "timer.paused", `switched to ${t.key}`);
+          }
+          (t.timeLog ??= []).push(...entries);
+          if (t.status === "todo") t.status = "doing";
+          t.startedAt ??= now;
+          core.touch(t, ctx, "timer.started", null);
+        } else {
+          timerStep(t.timeLog, action, ctx.actor.id, now);
+          core.endTimer(t, ctx, action);
+          core.touch(t, ctx, action === "pause" ? "timer.paused" : "timer.stopped", null);
+        }
+      } catch (e) {
+        if (e instanceof TimerError) throw new ApiError(409, e.code, e.message);
+        throw e;
+      }
       return ok({ task: core.taskView(t) });
     });
     core.on("POST", "/tasks/{id}/blockers", (ctx, p, req) => {
@@ -134,9 +183,12 @@ export function registerTasks(core: TasksKernel): void {
       const b = asObj(req.body ?? {});
       const evidence = b.evidenceNote === undefined ? "" : str(b, "evidenceNote", 2000).trim();
       if (!evidence) throw bad("evidenceNote must say how the delivery can be verified");
+      core.endTimer(t, ctx, "stop");
       Object.assign(t, { status: "done", completedAt: core.opts.now(), evidenceNote: evidence });
       for (const blk of t.blockers) blk.resolvedAt ??= core.opts.now();
       core.touch(t, ctx, "task.done", evidence);
+      // Accuracy, not speed: the time logged landed within ±25% of an estimate made before starting.
+      if (onEstimate(t, Date.parse(core.opts.now()))) core.audit(ctx.tenant.id, ctx.actor.id, "task.on_estimate", `task/${t.id}`, t.revision, t.revision, ctx.correlationId, String(t.estimateMinutes));
       return ok({ task: core.taskView(t) });
     });
     core.on("POST", "/tasks/{id}/debrief", (ctx, p, req) => {

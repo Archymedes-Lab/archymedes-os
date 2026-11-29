@@ -5,7 +5,7 @@
 
 export type AuthorClass = "self" | "internal" | "external";
 export type Trust = "verified" | "unverified" | "flagged";
-export type RecordKind = "payment" | "event" | "file" | "email" | "note" | "customer" | "decision";
+export type RecordKind = "payment" | "event" | "file" | "email" | "note" | "customer" | "decision" | "message" | "task";
 
 export interface RecordBody {
   recordId: string;

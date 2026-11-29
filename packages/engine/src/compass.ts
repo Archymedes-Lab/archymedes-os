@@ -5,6 +5,7 @@ import type { Observation } from "@archymedes/orion/compass/calibrate";
 import type { Dims } from "@archymedes/orion/compass/dims";
 import { rank } from "@archymedes/orion/compass/rank";
 import { fromPoint } from "@archymedes/orion/orion/decision-engine/creative";
+import { effortCalibration } from "./timer";
 
 /**
  * Compass, the real one: tasks are ranked by Compass's value model on Orion's
@@ -36,7 +37,7 @@ const lvl = (x: number) => Math.max(0, Math.min(4, Math.round(x)));
 const effortLevel = (days: number) => (days <= 1 ? 0 : days <= 2 ? 1 : days <= 3 ? 2 : days <= 5 ? 3 : 4);
 
 /** A task as Compass beliefs: each dimension a distribution over five levels, tighter where the task says more. */
-export function taskDims(t: Task, nowIso: string, goal?: { pWin: number | null }): Dims {
+export function taskDims(t: Task, nowIso: string, goal?: { pWin: number | null }, effortFactor = 1): Dims {
   const now = Date.parse(nowIso);
   const daysLeft = t.dueAt ? (Date.parse(t.dueAt) - now) / DAY : null;
   const urgency = daysLeft == null ? 0 : daysLeft < 0 ? 4 : daysLeft <= 3 ? 3 : daysLeft <= 7 ? 2 : daysLeft <= 30 ? 1 : 0;
@@ -48,7 +49,8 @@ export function taskDims(t: Task, nowIso: string, goal?: { pWin: number | null }
     urgency: fromPoint(lvl(urgency + risk), daysLeft == null && !risk ? 0.45 : 0.75),
     reach: fromPoint(t.decisionId ? 3 : t.goalId ? 2 : 1, 0.45),
     confidence: fromPoint(lvl(t.confidence * 4), 0.6),
-    effort: fromPoint(effortLevel(t.effortDays), 0.6),
+    // Effort as the team's timed work says it really runs (actual ÷ estimate, shrunk; 1 with no history).
+    effort: fromPoint(effortLevel(t.effortDays * effortFactor), 0.6),
     // Work on a goal likely to be missed has leverage on whether it is met at all.
     leverage: fromPoint(lvl((moat > 0 ? Math.min(4, moat) : t.goalId ? 1 : 0) + (risk >= 2 ? 1 : 0)), 0.5),
     reversibility: fromPoint(2, 0.3),
@@ -68,8 +70,9 @@ export function rankTasks(tasks: Task[], nowIso: string, goals: Record<string, {
   const open = tasks.filter(isOpenTask);
   if (!open.length) return [];
   const learned = compassLearned(tasks);
+  const { factor } = effortCalibration(tasks, now);
   const ranking = rank(
-    open.map((t) => ({ id: t.id, dims: calibrated(taskDims(t, nowIso, t.goalId ? goals[t.goalId] : undefined), learned) })),
+    open.map((t) => ({ id: t.id, dims: calibrated(taskDims(t, nowIso, t.goalId ? goals[t.goalId] : undefined, factor), learned) })),
     undefined,
     { samples: open.length > 1 ? 400 : 0 },
   );

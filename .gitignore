@@ -10,3 +10,6 @@ dist/
 .ctx-project
 e2e-results/
 .artifacts/
+
+# Agent worktrees (local only)
+.claude/worktrees/

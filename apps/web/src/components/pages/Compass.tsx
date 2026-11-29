@@ -6,6 +6,7 @@ import { MOAT_KINDS } from "@archymedes/engine/api-types";
 import { date, useAction, useEnt, useGet } from "@/lib/client";
 import { usePref } from "@/lib/prefs";
 import type { Nav } from "../Shell";
+import { scheduleLabel } from "../TaskTimer";
 import { Recommendations } from "../Directive";
 import { Button, Chip, Empty, ErrorLine, Field, Figure, PageHead, Select, Sheet, Tabs } from "../ui";
 
@@ -76,7 +77,7 @@ export function CompassPage({ nav }: { nav: Nav }) {
                   </span>
                 </span>
                 <span className="task-owner">{t.ownerName ?? "Unassigned"}</span>
-                <span className="task-due">{t.dueAt ? date(t.dueAt) : ""}</span>
+                <span className="task-due">{t.scheduledAt ? <span className="task-when">{scheduleLabel(t)}</span> : t.dueAt ? date(t.dueAt) : ""}</span>
                 <Chip tone={statusTone(t.status)}>{STATUS_LABEL[t.status]}</Chip>
               </button>
             </li>
@@ -213,7 +214,7 @@ function Board({ tasks, nav, canEdit, meId, role }: { tasks: TaskView[]; nav: Na
                     <button type="button" className="card-btn" onClick={() => nav.openTask(t.id)}>
                       <span className="card-key">{t.key}</span>
                       <b className="card-t">{t.title}</b>
-                      <span className="card-meta">{[t.ownerName ?? "Unassigned", t.dueAt && date(t.dueAt), t.goalName].filter(Boolean).join(" · ")}</span>
+                      <span className="card-meta">{[t.ownerName ?? "Unassigned", scheduleLabel(t), t.dueAt && date(t.dueAt), t.goalName].filter(Boolean).join(" · ")}</span>
                       {t.reasons[0] && <span className="reason">{t.reasons[0]}</span>}
                     </button>
                   </li>

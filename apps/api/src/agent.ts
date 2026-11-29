@@ -1,5 +1,5 @@
 import { fromOpenRouter, OPENROUTER_AGENT_MODEL, OPENROUTER_CHAT, toOpenRouter } from "@archymedes/engine/agent/openrouter";
-import { AGENT_TOOLS, AgentRequestError, SYSTEM_PROMPT, validateMessages } from "@archymedes/engine/agent/protocol";
+import { AGENT_TOOLS, AgentRequestError, systemPromptFor, validateLang, validateMessages } from "@archymedes/engine/agent/protocol";
 
 /**
  * POST /api/agent: one model step for the OS agent. The browser runs the loop and the tools against its own
@@ -33,11 +33,14 @@ export async function agentStep(req: Request, env: AgentEnv, quota: Quota, doFet
   if (req.headers.get("Origin") !== env.PUBLIC_ORIGIN || req.headers.get("X-Archymedes") !== "1") return fail(403, "csrf", "Cross-site request refused.");
   const raw = await req.text();
   if (raw.length > 650_000) return fail(413, "too_large", "Conversation too long: start a new one.");
-  let messages;
+  let messages, lang;
   try {
-    messages = validateMessages((JSON.parse(raw) as { messages?: unknown }).messages);
+    const body = JSON.parse(raw) as { messages?: unknown; lang?: unknown };
+    messages = validateMessages(body.messages);
+    // The person's language picks one fixed line from the server's table; the client never writes prompt text.
+    lang = validateLang(body.lang);
   } catch (e) {
-    return fail(400, "bad_request", e instanceof AgentRequestError ? e.message : "Send JSON: {\"messages\": [...]}.");
+    return fail(400, "bad_request", e instanceof AgentRequestError ? e.message : "Send JSON: {\"messages\": [...], \"lang\": \"en\"}.");
   }
   const ip = req.headers.get("CF-Connecting-IP") ?? "unknown";
   // Signed-in people get a working day's allowance; anonymous visitors a trial. Bursts are capped either way.
@@ -46,7 +49,7 @@ export async function agentStep(req: Request, env: AgentEnv, quota: Quota, doFet
   if (!q.ok)
     return fail(429, "limited", q.reason === "burst" ? "That is a lot of steps in a minute. Give it a moment." : q.reason === "visitor" ? (signedIn ? "You have used today's agent steps. It resets tomorrow." : "You have used today's trial steps. Sign in for more; it resets tomorrow.") : "The agent has reached today's limit. It resets tomorrow.");
 
-  const { messages: orMessages, tools } = toOpenRouter(SYSTEM_PROMPT, messages, AGENT_TOOLS);
+  const { messages: orMessages, tools } = toOpenRouter(systemPromptFor(lang), messages, AGENT_TOOLS);
   let res: Response;
   try {
     res = await doFetch(OPENROUTER_CHAT, {

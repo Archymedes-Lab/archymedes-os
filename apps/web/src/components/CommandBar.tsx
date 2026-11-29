@@ -9,6 +9,7 @@ import { runCommand } from "@/lib/commands";
 import { useEnt, useGet } from "@/lib/client";
 import { usePref } from "@/lib/prefs";
 import { useSpeech } from "@/lib/speech";
+import { tr, useT } from "@/lib/i18n";
 import type { Nav, Page } from "./Shell";
 import { NAV } from "./Shell";
 
@@ -34,6 +35,7 @@ export function MicIcon() {
 /** ⌘K: search everything, or type or say what should change. Every command is previewed first. */
 export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, prefill = "" }: { open: boolean; onOpenChange(o: boolean): void; nav: Nav; currentTaskId: string | null; listen: boolean; prefill?: string }) {
   const { call, me } = useEnt();
+  const { t, locale } = useT();
   const tasks = useGet<{ tasks: TaskView[] }>(open ? "/tasks" : null);
   const members = useGet<{ members: Member[] }>(open ? "/members" : null);
   const goals = useGet<{ objectives: Objective[] }>(open ? "/objectives" : null);
@@ -56,7 +58,7 @@ export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, pre
     setQ(text);
     setActive(0);
     if (autoRun) runRef.current(text);
-  });
+  }, locale);
 
 
   const ctx = useMemo(
@@ -108,11 +110,11 @@ export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, pre
   const reading = useGet<Understanding>(open && decisionish(dq) ? `/understand?text=${encodeURIComponent(dq)}` : null).data;
   const needle = q.trim().toLowerCase();
   const items: Item[] = [];
-  if (parsed?.ok && parsed.command.kind !== "go" && parsed.command.kind !== "open") items.push({ id: "run", label: parsed.summary, hint: "Run", kind: "run", act: () => execute(q) });
+  if (parsed?.ok && parsed.command.kind !== "go" && parsed.command.kind !== "open") items.push({ id: "run", label: parsed.summary, hint: t("cmd.run"), kind: "run", act: () => execute(q) });
   if (reading && decisionish(q) && reading.title)
     items.push({
       id: "think",
-      label: `Think it through: ${reading.title}`,
+      label: t("cmd.think", { title: reading.title }),
       hint: [`${reading.stakes.level} stakes`, reading.goal ? reading.goal.name : "goal unclear", reading.connected.lessons.length ? `${reading.connected.lessons.length} lesson${reading.connected.lessons.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "),
       kind: "think",
       act: () => {
@@ -122,11 +124,12 @@ export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, pre
       },
     });
   const match = (s: string) => !needle || s.toLowerCase().includes(needle);
-  for (const n of NAV.filter((n) => match(n.label)).slice(0, needle ? 3 : 8)) items.push({ id: `p-${n.id}`, label: n.label, hint: "Page", kind: "page", act: () => (nav.go(n.id), onOpenChange(false)) });
+  // Pages match their English name (what commands use) and their name in the reader's language.
+  for (const n of NAV.filter((n) => match(n.label) || match(t(`nav.${n.id}`))).slice(0, needle ? 3 : 8)) items.push({ id: `p-${n.id}`, label: t(`nav.${n.id}`), hint: t("cmd.page"), kind: "page", act: () => (nav.go(n.id), onOpenChange(false)) });
   if (needle) {
-    for (const t of (tasks.data?.tasks ?? []).filter((t) => match(`${t.key} ${t.title}`)).slice(0, 5)) items.push({ id: `t-${t.id}`, label: `${t.key} · ${t.title}`, hint: t.ownerName ?? "Task", kind: "task", act: () => (onOpenChange(false), nav.openTask(t.id)) });
-    for (const d of (decisions.data?.decisions ?? []).filter((d) => match(d.title)).slice(0, 3)) items.push({ id: `d-${d.id}`, label: d.title, hint: "Decision", kind: "decision", act: () => (onOpenChange(false), nav.openDecision(d.id)) });
-    for (const g of (goals.data?.objectives ?? []).filter((g) => match(g.name)).slice(0, 2)) items.push({ id: `g-${g.id}`, label: g.name, hint: "Goal", kind: "goal", act: () => (nav.go("goals"), onOpenChange(false)) });
+    for (const t of (tasks.data?.tasks ?? []).filter((t) => match(`${t.key} ${t.title}`)).slice(0, 5)) items.push({ id: `t-${t.id}`, label: `${t.key} · ${t.title}`, hint: t.ownerName ?? tr("cmd.task"), kind: "task", act: () => (onOpenChange(false), nav.openTask(t.id)) });
+    for (const d of (decisions.data?.decisions ?? []).filter((d) => match(d.title)).slice(0, 3)) items.push({ id: `d-${d.id}`, label: d.title, hint: t("cmd.decision"), kind: "decision", act: () => (onOpenChange(false), nav.openDecision(d.id)) });
+    for (const g of (goals.data?.objectives ?? []).filter((g) => match(g.name)).slice(0, 2)) items.push({ id: `g-${g.id}`, label: g.name, hint: t("cmd.goal"), kind: "goal", act: () => (nav.go("goals"), onOpenChange(false)) });
   }
   const sel = Math.min(active, Math.max(0, items.length - 1));
   const looksLikeCommand = parsed && !parsed.ok && /^(add|create|new|mark|block|unblock|assign|give|move|set|drop|cancel|note|start|finish|complete|remind)\b/i.test(q.trim());
@@ -145,7 +148,7 @@ export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, pre
           }}
           onCloseAutoFocus={() => speech.stop()}
         >
-          <Dialog.Title className="sr-only">Search or run a command</Dialog.Title>
+          <Dialog.Title className="sr-only">{t("cmd.title")}</Dialog.Title>
           <div className="cmdk-bar">
             <svg className="cmdk-glass" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="11" cy="11" r="6.5" />
@@ -158,8 +161,8 @@ export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, pre
               aria-expanded={items.length > 0}
               aria-controls="cmdk-list"
               aria-activedescendant={items[sel] ? `cmdk-${items[sel].id}` : undefined}
-              aria-label="Search or type a command"
-              placeholder={speech.listening ? "Listening…" : "Search, or type what should change…"}
+              aria-label={t("shell.search")}
+              placeholder={speech.listening ? t("cmd.listening") : t("cmd.placeholder")}
               value={speech.listening && speech.interim ? speech.interim : q}
               onChange={(e) => {
                 setQ(e.target.value);
@@ -182,30 +185,31 @@ export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, pre
               }}
             />
             {speech.supported && (
-              <button type="button" className={`icon-btn cmdk-mic ${speech.listening ? "is-on" : ""}`} aria-pressed={speech.listening} aria-label={speech.listening ? "Stop listening" : "Speak a command"} onClick={() => (speech.listening ? speech.stop() : speech.start())}>
+              <button type="button" className={`icon-btn cmdk-mic ${speech.listening ? "is-on" : ""}`} aria-pressed={speech.listening} aria-label={speech.listening ? t("cmd.stopListening") : t("shell.speak")} onClick={() => (speech.listening ? speech.stop() : speech.start())}>
                 <MicIcon />
               </button>
             )}
             <kbd className="cmdk-kbd">Esc</kbd>
           </div>
           <div aria-live="polite" className="cmdk-status">
-            {busy && <p className="cmdk-note">Working…</p>}
+            {busy && <p className="cmdk-note">{t("cmd.working")}</p>}
             {done && <p className="cmdk-note cmdk-ok">✓ {done}</p>}
             {(fail ?? speech.error ?? (looksLikeCommand && !parsed.ok ? parsed.error : null)) && <p className="cmdk-note cmdk-err">{fail ?? speech.error ?? (parsed && !parsed.ok ? parsed.error : "")}</p>}
           </div>
           {items.length > 0 && (
-            <ul id="cmdk-list" role="listbox" className="cmdk-list" aria-label="Results">
+            <ul id="cmdk-list" role="listbox" className="cmdk-list" aria-label={t("cmd.results")}>
               {items.map((it, i) => (
                 <li key={it.id} id={`cmdk-${it.id}`} role="option" aria-selected={i === sel} className={`cmdk-item cmdk-${it.kind} ${i === sel ? "is-active" : ""}`} onMouseEnter={() => setActive(i)} onMouseDown={(e) => (e.preventDefault(), void it.act())}>
                   <span className="cmdk-label">{it.label}</span>
-                  <span className="cmdk-hint">{it.kind === "run" ? "⏎ Run" : it.kind === "think" ? `⏎ ${it.hint}` : it.hint}</span>
+                  <span className="cmdk-hint">{it.kind === "run" ? `⏎ ${t("cmd.run")}` : it.kind === "think" ? `⏎ ${it.hint}` : it.hint}</span>
                 </li>
               ))}
             </ul>
           )}
           {!q && !done && (
             <div className="cmdk-help" id="cmdk-help">
-              <p className="cmdk-help-h">Type or say things like</p>
+              <p className="cmdk-help-h">{t("cmd.examples")}</p>
+              {locale !== "en" && <p className="cmdk-note">{t("cmd.englishOnly")}</p>}
               <ul>
                 {EXAMPLES.map((x) => (
                   <li key={x}>
@@ -216,17 +220,17 @@ export function CommandBar({ open, onOpenChange, nav, currentTaskId, listen, pre
                 ))}
               </ul>
               <details className="tech">
-                <summary>How commands work</summary>
-                <p>Commands are read by the Archymedes engine in your browser: no AI service sees them and nothing is billed. Speech uses your browser's own recognizer. Each command is previewed and runs through the same checks and audit trail as the buttons. “It” means the task you have open.</p>
+                <summary>{t("cmd.howH")}</summary>
+                <p>{t("cmd.howBody")}</p>
                 {speech.supported && (
                   <label className="tech-toggle">
-                    <input type="checkbox" checked={autoRun} onChange={(e) => setAutoRun(e.target.checked)} /> Run spoken commands without pressing Enter
+                    <input type="checkbox" checked={autoRun} onChange={(e) => setAutoRun(e.target.checked)} /> {t("cmd.autorun")}
                   </label>
                 )}
               </details>
             </div>
           )}
-          {(q || done) && <span id="cmdk-help" className="sr-only">Use the arrow keys to choose, Enter to run.</span>}
+          {(q || done) && <span id="cmdk-help" className="sr-only">{t("cmd.keys")}</span>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

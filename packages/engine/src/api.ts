@@ -7,6 +7,7 @@ import { linearFit, normalCdf, projectPeriod } from "./forecast";
 import { computeMetric, freshness, rowTime } from "./metrics";
 import { moatPotentialMinor } from "./moat";
 import { isOpenTask, taskCalibration } from "./compass";
+import { effortCalibration, FOCUS_SESSION_MIN, timerState } from "./timer";
 import type { RankedTask } from "./compass";
 import { contextSuggestions } from "./context";
 import type { IntakeScope } from "./intake";
@@ -555,7 +556,7 @@ export class EnterpriseApi {
       value += left.reduce((s, m) => s + (m.realizedMinor ?? moatPotentialMinor(m)), 0);
       return { cycle: i + 1, at: c.at, title: c.title, assetsLeft: left.map((m) => m.mechanism), cumulativeAssets: assets, cumulativeValueMinor: value };
     });
-    return { assets: moats.length, byKind, decisionDataPairs: pairs, cycles, taskCalibration: taskCalibration(this.tasks(tenantId)) };
+    return { assets: moats.length, byKind, decisionDataPairs: pairs, cycles, taskCalibration: taskCalibration(this.tasks(tenantId)), effortCalibration: effortCalibration(this.tasks(tenantId), Date.parse(this.opts.now())) };
   }
 
   taskFor(ctx: Ctx, id: string, edit = true): Task {
@@ -571,7 +572,7 @@ export class EnterpriseApi {
     this.audit(ctx.tenant.id, ctx.actor.id, action, `task/${t.id}`, t.revision - 1, t.revision, ctx.correlationId, detail);
   }
 
-  newTask(ctx: Ctx, f: Pick<Task, "title" | "description" | "ownerId" | "doneWhen" | "dueAt" | "goalId" | "impact" | "confidence" | "effortDays" | "moat"> & { origin?: string }): Task {
+  newTask(ctx: Ctx, f: Pick<Task, "title" | "description" | "ownerId" | "doneWhen" | "dueAt" | "goalId" | "impact" | "confidence" | "effortDays" | "moat" | "scheduledAt" | "remindBefore" | "estimateMinutes" | "estimateSetAt"> & { origin?: string }): Task {
     const now = this.opts.now();
     const t: Task = { id: this.id("task"), key: nextTaskKey(this.state, ctx.tenant.id), tenantId: ctx.tenant.id, status: "todo", createdBy: ctx.actor.id, decisionId: null, workId: null, actionId: null, blockers: [], createdAt: now, updatedAt: now, startedAt: null, completedAt: null, evidenceNote: null, debrief: null, revision: 1, ...f };
     this.state.tasks!.push(t);
@@ -608,9 +609,29 @@ export class EnterpriseApi {
     return { notes: views.reverse(), suggestions: newest ? contextSuggestions(newest.facts, t) : [] };
   }
 
+  /**
+   * Ends a running timer session on a task: the entry goes in its log, the minutes in the audit trail
+   * ("focus.logged"), and 25+ uninterrupted minutes count as a focus session ("focus.session").
+   */
+  endTimer(t: Task, ctx: Ctx, action: "pause" | "stop"): boolean {
+    const now = this.opts.now();
+    const st = timerState(t.timeLog, Date.parse(now));
+    if (!st.running) {
+      if (action === "stop" && st.started && !st.stopped) (t.timeLog ??= []).push({ at: now, action: "stop", by: ctx.actor.id });
+      return false;
+    }
+    (t.timeLog ??= []).push({ at: now, action, by: st.by ?? ctx.actor.id });
+    const minutes = Math.round((Date.parse(now) - Date.parse(st.since!)) / 60_000);
+    const by = st.by ?? ctx.actor.id;
+    this.audit(ctx.tenant.id, by, "focus.logged", `task/${t.id}`, t.revision, t.revision, ctx.correlationId, String(minutes));
+    if (minutes >= FOCUS_SESSION_MIN) this.audit(ctx.tenant.id, by, "focus.session", `task/${t.id}`, t.revision, t.revision, ctx.correlationId, st.since);
+    return true;
+  }
+
   drop(t: Task, ctx: Ctx, reason: string): void {
     if (!isOpenTask(t)) throw new ApiError(409, "invalid_transition", `This task is ${t.status}.`);
     if (t.workId) throw new ApiError(409, "linked_to_decision", "This task delivers an approved decision: cancel the decision instead.");
+    this.endTimer(t, ctx, "stop");
     t.status = "dropped";
     t.dropped = { reason, at: this.opts.now(), by: ctx.actor.id, savedDays: t.startedAt ? 0 : t.effortDays };
     for (const blk of t.blockers) blk.resolvedAt ??= this.opts.now();

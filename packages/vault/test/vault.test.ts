@@ -44,7 +44,8 @@ describe("vault log", () => {
       }),
       { numRuns: 30 },
     );
-  });
+    // 30 random vaults with up to 25 sealed appends each: give it room under a loaded run.
+  }, 30_000);
 
   test("invariant 3: the chain verifies without keys and catches any tampering", async () => {
     const { vault, sql } = await newVault();

@@ -2,13 +2,13 @@
 
 import type { DirectiveView, RecommendationView } from "@archymedes/engine/api-types";
 import { date, useAction, useEnt, useGet } from "@/lib/client";
+import { tr, useT } from "@/lib/i18n";
 import type { Nav } from "./Shell";
 import { Button, Chip, Empty, ErrorLine, Section } from "./ui";
 import { STATUS_LABEL, statusTone } from "./pages/Compass";
 
 /** The button says what will happen: a recommendation of each kind has its own verb. */
-const VERB: Record<RecommendationView["kind"], string> = { setup: "Set it up", decide: "Start the comparison", pilot: "Plan the pilot", align: "Take it on", assign: "Assign", rebalance: "Move it", unblock: "Take it on", debrief: "Debrief", drop: "Drop it" };
-const verb = (r: RecommendationView) => VERB[r.kind];
+const verb = (r: RecommendationView) => tr(`verb.${r.kind}`);
 const KIND: Record<RecommendationView["kind"], string> = { setup: "Set up", decide: "Decide", pilot: "Pilot", align: "Priority", assign: "Assign", rebalance: "Rebalance", unblock: "Unblock", debrief: "Learn", drop: "Cut cost" };
 const days = (n: number) => `${Math.round(n * 10) / 10} day${n === 1 ? "" : "s"}`;
 
@@ -28,22 +28,23 @@ function useRecAction(nav: Nav) {
 export function PrimeDirective({ nav }: { nav: Nav }) {
   const { data } = useGet<DirectiveView>("/directive");
   const { busy, error, accept, dismiss } = useRecAction(nav);
+  const { t } = useT();
   if (!data?.prime) return null;
   const p = data.prime;
   return (
     <section className="prime" aria-labelledby="prime-h">
       <span className="prime-label" id="prime-h">
-        Your prime directive
+        {t("prime.label")}
       </span>
       {"task" in p ? (
         <>
           <h2 className="prime-title">{p.task.title}</h2>
           <p className="prime-why">
-            {[p.task.goalName && `Moves “${p.task.goalName}”`, ...p.why, p.task.dueAt && `due ${date(p.task.dueAt)}`].filter(Boolean).join(" · ") || "Your highest-ranked open task."}
+            {[p.task.goalName && t("prime.moves", { goal: p.task.goalName }), ...p.why, p.task.dueAt && t("prime.due", { date: date(p.task.dueAt) })].filter(Boolean).join(" · ") || t("prime.highest")}
           </p>
           <div className="prime-actions">
             <Button variant="primary" onClick={() => nav.openTask(p.task.id)}>
-              {p.task.status === "todo" ? "Start" : "Open"} {p.task.key}
+              {t(p.task.status === "todo" ? "prime.start" : "prime.open", { key: p.task.key })}
             </Button>
             <Chip tone={statusTone(p.task.status)}>{STATUS_LABEL[p.task.status]}</Chip>
           </div>
@@ -57,9 +58,9 @@ export function PrimeDirective({ nav }: { nav: Nav }) {
               {verb(p.recommendation)}
             </Button>
             <Button variant="ghost" disabled={busy} onClick={() => dismiss(p.recommendation)}>
-              Not now
+              {t("common.notNow")}
             </Button>
-            <span className="muted">Recommended by the system · you have no open tasks</span>
+            <span className="muted">{t("prime.system")}</span>
           </div>
         </>
       )}

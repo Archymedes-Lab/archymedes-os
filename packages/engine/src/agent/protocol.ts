@@ -1,3 +1,5 @@
+import { AGENT_LANG_CODES, DEFAULT_AGENT_LANG, isAgentLang, languageLine, type AgentLang } from "./language";
+import { SYSTEM_PROMPT } from "./prompt";
 import { TOOL_DEFS } from "./tools";
 
 /**
@@ -8,7 +10,8 @@ import { TOOL_DEFS } from "./tools";
 
 export const MAX_STEPS = 12;
 
-export { SYSTEM_PROMPT } from "./prompt";
+export { SYSTEM_PROMPT };
+export { AGENT_LANGUAGES, AGENT_LANG_CODES, isAgentLang, type AgentLang } from "./language";
 
 export const AGENT_TOOLS = TOOL_DEFS;
 const TOOL_NAMES = new Set(TOOL_DEFS.map((t) => t.name));
@@ -25,6 +28,19 @@ const LIMITS = { messages: 80, text: 8_000, toolResult: 24_000, total: 600_000 }
 const USER_BLOCKS = new Set(["text", "tool_result"]);
 // Assistant turns are echoed back exactly as the model sent them (thinking blocks must not be edited).
 const ASSISTANT_BLOCKS = new Set(["text", "thinking", "redacted_thinking", "tool_use", "fallback"]);
+
+/**
+ * The language the person works in, as the browser sent it. Missing means English (older clients); anything that is
+ * not one of the known codes is refused rather than guessed, so nothing the client writes reaches the prompt.
+ */
+export function validateLang(raw: unknown): AgentLang {
+  if (raw === undefined || raw === null) return DEFAULT_AGENT_LANG;
+  if (!isAgentLang(raw)) throw new AgentRequestError(`lang must be one of ${AGENT_LANG_CODES.join(", ")}`);
+  return raw;
+}
+
+/** The system prompt for one step: the fixed prompt (whichever edition is built) plus exactly one language line. */
+export const systemPromptFor = (lang: AgentLang) => `${SYSTEM_PROMPT}\n\n${languageLine(lang)}`;
 
 /**
  * Validates the conversation the browser sends. It may only contain what this agent produces: the person's text,

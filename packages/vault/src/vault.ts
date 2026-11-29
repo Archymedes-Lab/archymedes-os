@@ -408,6 +408,12 @@ export class Vault {
     return out;
   }
 
+  /** Whether a record exists in the projection, is deleted, and the event that last changed it. */
+  recordMeta(recordId: string): { deleted: boolean; eventSeq: number } | null {
+    const r = this.sql.all("SELECT deleted, event_seq FROM records WHERE record_id = ?", recordId)[0];
+    return r ? { deleted: r.deleted === 1, eventSeq: r.event_seq as number } : null;
+  }
+
   async record(recordId: string): Promise<RecordBody | null> {
     const row = this.sql.all("SELECT * FROM records WHERE record_id = ? AND deleted = 0", recordId)[0];
     return row ? this.openBody<RecordBody>(row, `record:${recordId}`, await this.sealer(this.currentVersion())) : null;
@@ -502,6 +508,11 @@ export class Vault {
       }
     }
     throw new VaultError(`Secret ${name} cannot be opened.`);
+  }
+
+  /** Names of sealed secrets under a prefix (e.g. "push:"), never their values. */
+  secretNames(prefix: string): string[] {
+    return this.sql.all("SELECT name FROM secrets WHERE substr(name, 1, ?) = ? ORDER BY name", prefix.length, prefix).map((r) => r.name as string);
   }
 
   deleteSecret(name: string): void {

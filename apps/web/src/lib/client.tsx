@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import type { EntMethod, Member, SessionInfo } from "@archymedes/engine/api-types";
 import { formatMoney, formatPct } from "@archymedes/engine/money";
 import type { Backend } from "./backend";
+import { formatAgo, formatDate, formatDateShort, formatNumber, formatPercent, formatTime, moneyLocale, tr } from "./i18n";
 
 export class EntCallError extends Error {
   constructor(
@@ -114,30 +115,35 @@ export function useAction() {
   return { busy, error, run, setError };
 }
 
-// ---- formatting ----
-export const money = (minor: number | null | undefined, currency: string, opts?: { compact?: boolean; signed?: boolean }) => (minor === null || minor === undefined ? "—" : formatMoney(minor, currency, opts));
-export const pct = (p: number | null | undefined, digits = 0) => formatPct(p ?? null, digits);
-export const date = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—");
-export const dateShort = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+// ---- formatting: the reader's locale (lib/i18n), English output unchanged ----
+export const money = (minor: number | null | undefined, currency: string, opts?: { compact?: boolean; signed?: boolean }) => (minor === null || minor === undefined ? "—" : formatMoney(minor, currency, { ...opts, locale: moneyLocale() }));
+export const pct = (p: number | null | undefined, digits = 0) => (p === null || p === undefined ? formatPct(null) : formatPercent(p, digits));
+export const date = (iso: string | null | undefined) => (iso ? formatDate(iso) : "—");
+export const dateShort = (iso: string) => formatDateShort(iso);
+/** A moment's time of day in the reader's locale and own timezone. */
+export const time = (iso: string | null | undefined) => (iso ? formatTime(iso) : "—");
 export function ago(iso: string, now = Date.now()): string {
-  const h = (now - Date.parse(iso)) / 3_600_000;
-  if (h < 1) return "just now";
-  if (h < 48) return `${Math.round(h)} h ago`;
-  return `${Math.round(h / 24)} d ago`;
+  return formatAgo(iso, now);
 }
 export function metricValue(v: number | null | undefined, unit: "money" | "count" | "ratio", currency: string, compact = false): string {
   if (v === null || v === undefined) return "—";
-  if (unit === "money") return formatMoney(Math.round(v), currency, { compact });
-  if (unit === "ratio") return formatPct(v, 1);
-  return Math.round(v).toLocaleString("en-US");
+  if (unit === "money") return formatMoney(Math.round(v), currency, { compact, locale: moneyLocale() });
+  if (unit === "ratio") return formatPercent(v, 1);
+  return formatNumber(Math.round(v));
 }
 export const ROLE: Record<Member["role"], string> = { admin: "Admin", executive: "Executive", lead: "Lead", operator: "Operator", finance: "Finance", auditor: "Auditor" };
+/** A role's name in the reader's language. */
+export const roleLabel = (r: Member["role"]) => tr(`role.${r}`);
 /** One status for a goal everywhere: on track at 70%+, at risk from 40%, off track below. */
 export function goalStatus(pWin: number | null | undefined): { label: string; tone: Tone } {
-  if (pWin == null) return { label: "Not measured yet", tone: "neutral" };
-  if (pWin >= 0.7) return { label: "On track", tone: "good" };
-  if (pWin >= 0.4) return { label: "At risk", tone: "warn" };
-  return { label: "Off track", tone: "bad" };
+  const k = goalStatusKey(pWin);
+  return { label: tr(`goal.${k}`), tone: k === "notMeasured" ? "neutral" : k === "onTrack" ? "good" : k === "atRisk" ? "warn" : "bad" };
+}
+export function goalStatusKey(pWin: number | null | undefined): "notMeasured" | "onTrack" | "atRisk" | "offTrack" {
+  if (pWin == null) return "notMeasured";
+  if (pWin >= 0.7) return "onTrack";
+  if (pWin >= 0.4) return "atRisk";
+  return "offTrack";
 }
 
 export const STATE_LABEL: Record<string, string> = { Draft: "Draft", Evaluated: "Compared", NeedsEvidence: "Needs evidence", AwaitingApproval: "Awaiting approval", Approved: "Approved", Rejected: "Rejected", Executing: "In progress", DeliveryReview: "Delivery review", Measuring: "Measuring", Debriefed: "Learned", Cancelled: "Cancelled" };

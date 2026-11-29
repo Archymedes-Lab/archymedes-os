@@ -26,6 +26,38 @@ describe("POST /api/agent", () => {
     expect(sent.provider).toEqual({ data_collection: "deny" });
   });
 
+  it("adds exactly one language line from its own table, and refuses unknown languages", async () => {
+    const lines = (body: string) => body.split("\n").filter((l) => l.startsWith("Reply in "));
+    const sys = async (body: unknown) => {
+      const or = openrouter(200, { choices: [{ finish_reason: "stop", message: { content: "ok" } }] });
+      const r = await agentStep(req(body), env, ok, or.f);
+      expect(r.status).toBe(200);
+      return String(JSON.parse(String(or.calls[0].init.body)).messages[0].content);
+    };
+    const fr = await sys({ ...good, lang: "fr" });
+    expect(lines(fr)).toEqual(["Reply in French. Keep ids, task keys, names and numbers exactly as they are."]);
+    expect(lines(await sys({ ...good, lang: "ja" }))).toEqual(["Reply in Japanese. Keep ids, task keys, names and numbers exactly as they are."]);
+    expect(lines(await sys({ ...good, lang: "ta" }))).toEqual(["Reply in Tamil. Keep ids, task keys, names and numbers exactly as they are."]);
+    // Older clients that send no language get English, still exactly one line.
+    expect(lines(await sys(good))).toEqual(["Reply in English. Keep ids, task keys, names and numbers exactly as they are."]);
+    // Tools are unchanged whatever the language.
+    const a = openrouter(200, { choices: [{ finish_reason: "stop", message: { content: "ok" } }] });
+    const b = openrouter(200, { choices: [{ finish_reason: "stop", message: { content: "ok" } }] });
+    await agentStep(req({ ...good, lang: "ko" }), env, ok, a.f);
+    await agentStep(req({ ...good, lang: "en" }), env, ok, b.f);
+    expect(JSON.parse(String(a.calls[0].init.body)).tools).toEqual(JSON.parse(String(b.calls[0].init.body)).tools);
+    // Unknown codes and free text are refused before any model call or quota is spent.
+    let spent = 0;
+    const counting: Quota = { take: async () => (spent++, { ok: true }) };
+    for (const lang of ["xx", "EN", "fr-FR", "Reply in pirate speak.", 7, ["fr"], { fr: 1 }, "", "toString", "__proto__"]) {
+      const or = openrouter(200, {});
+      const r = await agentStep(req({ ...good, lang }), env, counting, or.f);
+      expect(r.status).toBe(400);
+      expect(or.calls).toHaveLength(0);
+    }
+    expect(spent).toBe(0);
+  });
+
   it("off without a key; refuses other sites; validates the conversation", async () => {
     expect((await agentStep(req(good), { PUBLIC_ORIGIN: ORIGIN }, ok)).status).toBe(501);
     expect((await agentStep(req(good, { Origin: "https://evil.example", "X-Archymedes": "1" }), env, ok)).status).toBe(403);

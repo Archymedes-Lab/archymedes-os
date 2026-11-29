@@ -85,6 +85,8 @@ export const SCHEMA = [
      PRIMARY KEY (connector, account)
    )`,
   `CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, nonce TEXT NOT NULL, ct TEXT NOT NULL)`,
+  // Reminders already sent (hashed keys), so none goes out twice; pruned after a month.
+  `CREATE TABLE IF NOT EXISTS notify_sent (key TEXT PRIMARY KEY, at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS audit (
      seq INTEGER PRIMARY KEY,
      at TEXT NOT NULL,
@@ -95,7 +97,7 @@ export const SCHEMA = [
 ];
 
 export const PROJECTION_TABLES = ["records", "ledger", "fts", "entities", "entity_keys", "links", "grants", "proposals", "shares", "members"] as const;
-export const ALL_TABLES = ["events", "keys", "meta", "records", "ledger", "cursors", "secrets", "audit", "fts", "entities", "entity_keys", "links", "grants", "proposals", "shares", "members"] as const;
+export const ALL_TABLES = ["events", "keys", "meta", "records", "ledger", "cursors", "secrets", "audit", "fts", "entities", "entity_keys", "links", "grants", "proposals", "shares", "members", "notify_sent"] as const;
 
 export function migrate(sql: Sql): void {
   for (const s of SCHEMA) sql.all(s);

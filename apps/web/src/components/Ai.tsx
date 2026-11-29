@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { useAction, useEnt, useGet } from "@/lib/client";
 import { Button, ErrorLine, Field, Section, Select } from "./ui";
@@ -64,7 +65,7 @@ export function AiSettings() {
   const chosen = model || data?.model || preferred(ids);
   if (!data) return null;
   return (
-    <Section title="AI models" aside={<span className="muted">OpenRouter</span>}>
+    <Section title={tr("settings.ai")} aside={<span className="muted">OpenRouter</span>}>
       <p className="note">Lets Orion use a model to sharpen how a decision is framed: better options, factors, risks and questions. The engine still does every calculation; nothing a model says becomes a number.</p>
       {data.canConfigure && (
         <Field label="What may be sent" hint={POLICY[data.policy].sent}>
