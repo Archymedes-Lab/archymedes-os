@@ -271,7 +271,8 @@ export function formatter(settings: Pick<NotifySettings, "language" | "timeZone"
     lang,
     tz,
     time: (ms) => time.format(ms),
-    when: (ms) => `${when.format(ms)} (${zoneCity(tz)})`,
+    // ICU builds disagree on "Wed, 2 Dec" vs "Wed 2 Dec" for English; one reminder must read the same from any server.
+    when: (ms) => `${lang.locale.startsWith("en") ? when.format(ms).replace(/^([A-Za-z]{2,4}),\s+(\d)/, "$1 $2") : when.format(ms)} (${zoneCity(tz)})`,
     day: (ms) => day.format(ms),
     money(minor, currency) {
       try {

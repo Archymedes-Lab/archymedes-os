@@ -155,16 +155,16 @@ describe("briefs and messages", () => {
     const bob = partyFacts("bob@acme.com", "bob@acme.com", []);
     const lines = meetingBrief(f, [ada, bob], [{ goal: "Acme pilot revenue", due: "2027-01-01" }], at("2026-12-02T07:00:00Z"));
     expect(lines).toEqual([
-      "Meeting starts Wed, 2 Dec, 15:00 (Singapore).",
+      "Meeting starts Wed 2 Dec, 15:00 (Singapore).",
       "With Ada Lovelace and bob@acme.com.",
       "Ada Lovelace: paid 2 times, last US$400.00 on 20 Nov; 1 Slack message, 28 Nov; document “Acme pilot proposal” (25 Nov).",
       "Open forecast: Acme pilot revenue, due 1 Jan.",
     ]);
-    expect(meetingBrief(f, [bob], [], at("2026-12-02T07:00:00Z"))).toEqual(["Meeting starts Wed, 2 Dec, 15:00 (Singapore).", "With bob@acme.com.", "Nothing in your vault about them yet."]);
+    expect(meetingBrief(f, [bob], [], at("2026-12-02T07:00:00Z"))).toEqual(["Meeting starts Wed 2 Dec, 15:00 (Singapore).", "With bob@acme.com.", "Nothing in your vault about them yet."]);
   });
 
   test("a task brief: start time with zone, goal and done-when", () => {
-    expect(taskBrief(f, task(), at("2026-12-02T06:30:00Z"))).toEqual(["CMP-0042 starts Wed, 2 Dec, 14:30 (Singapore).", "Goal: Win Acme.", "Done when: Call logged."]);
+    expect(taskBrief(f, task(), at("2026-12-02T06:30:00Z"))).toEqual(["CMP-0042 starts Wed 2 Dec, 14:30 (Singapore).", "Goal: Win Acme.", "Done when: Call logged."]);
   });
 
   test("templates: every key in English, plurals by Intl, unknown languages fall back", () => {
